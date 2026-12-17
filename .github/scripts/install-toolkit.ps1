@@ -250,14 +250,25 @@ try {
             if ($srcHash -ne $dstHash) { throw "Copied skill content differs from source: $name" }
         }
 
-        # 精确集合断言（契约 B）：目标 skills\ 出现预期集之外目录（含未知名与他平台 pack）即计失败——
-        # 不静默删（清理归人类），但不得 exit 0 让用户误信分装干净。
+        # 精确集合断言（契约 B，分诊版）：目标 skills\ 出现预期集之外目录时分两路——
+        # ① 本 toolkit 家族残留（他平台 runtime pack、清单内但非本平台的通用技能名，如 zcode-plan-first
+        #    落在 Kilo/CodeBuddy 目标）计失败：这些是本分装器的产物，残留即错装，须人工确认后删除；
+        # ② 无法归属的第三方技能目录（用户经其他途径安装，如 SuperPower 系）仅警告不计失败——
+        #    本分装器只管辖自己投影的技能面，无权也无据判定第三方安装的去留。
         $foreignDirs = @(Get-ChildItem -LiteralPath $targetSkills -Directory -Force |
             Where-Object { $skillSet -notcontains $_.Name } |
             ForEach-Object { $_.Name })
         if ($foreignDirs.Count -gt 0) {
-            $residualFailures += $foreignDirs.Count
-            Write-Warning ("{0}: 目标 skills\ 存在预期集之外目录（本脚本不清理，请人工确认后删除）：{1}" -f $operation.Name, ($foreignDirs -join ', '))
+            $toolkitFamily = @('zcode-plan-first') + $expectedSkills
+            $staleToolkit = @($foreignDirs | Where-Object { $_ -like 'runtime-*' -or $toolkitFamily -contains $_ })
+            $thirdParty = @($foreignDirs | Where-Object { $staleToolkit -notcontains $_ })
+            if ($thirdParty.Count -gt 0) {
+                Write-Warning ("{0}: 目标 skills\ 存在非本 toolkit 的第三方技能目录（不属本脚本管辖，保留不动）：{1}" -f $operation.Name, ($thirdParty -join ', '))
+            }
+            if ($staleToolkit.Count -gt 0) {
+                $residualFailures += $staleToolkit.Count
+                Write-Warning ("{0}: 目标 skills\ 存在本 toolkit 预期集之外的残留（他平台 pack 或已退役技能，本脚本不清理，请人工确认后删除）：{1}" -f $operation.Name, ($staleToolkit -join ', '))
+            }
         }
 
         Write-Output ("{0}: copied AGENTS.md, agents, and {1} skills to {2}" -f $operation.Name, $skillSet.Count, $operation.TargetRoot)
