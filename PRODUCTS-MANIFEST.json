@@ -1,0 +1,357 @@
+{
+  "deliverables": [
+    {
+      "path": "package.json",
+      "sha256": "7691a4be0f8e219fe44a18e4d49a1573bfd22d649469de6a398f2e72dfecf150"
+    },
+    {
+      "path": "mcp/plan-governor.js",
+      "sha256": "b194920b6316cc82381c8d251948899ed50ac6563f23fa4bf8c26c59a06fecc3"
+    },
+    {
+      "path": "mcp/ledger-scan-core.cjs",
+      "sha256": "087045118a52dd410c8c7ff0f065c6dcf775a5a5f8cf5eec526e8751f0ebc257"
+    },
+    {
+      "path": "mcp/webui.js",
+      "sha256": "cfd200fde4123669dc8043568557d6ce974a23741b1d089ddd411aa5f8a0197e"
+    },
+    {
+      "path": "mcp/webui-state.js",
+      "sha256": "1de1e7fe6a6df4ec22da0303f6c6c031f9c8bc214597c4297a5acbb97983adf0"
+    },
+    {
+      "path": "mcp/webui-client.html",
+      "sha256": "0352b8af6ccbdb3320d344c2f34571806807077dfcb4d477163e6b4f1413df66"
+    },
+    {
+      "path": "mcp/package.json",
+      "sha256": "23b87b961c7e631072c05e81a11aa8239480945f884872818913f6e2436dfc97"
+    },
+    {
+      "path": "skills/README.md",
+      "sha256": "9f3f96ed1676904f2d0c454342f3bbd919434cb0c151820388cfd4d8a895c8b0"
+    },
+    {
+      "path": "skills/git-commit-msg/references/with_gitmoji.md",
+      "sha256": "d3a49142bd9a03a3995e6034cf137d515b018515748ee95a7d084e9d3a456b1f"
+    },
+    {
+      "path": "skills/git-commit-msg/SKILL.md",
+      "sha256": "fc4a51bfb1f64ee669df14c71ff3ad501afee418594a316d4825e22b8f8197af"
+    },
+    {
+      "path": "skills/lean-readme/SKILL.md",
+      "sha256": "89c7d2769a9bde4b8ccb03701fe35d03eac5d109ca5173f50fe5185dfa9c654c"
+    },
+    {
+      "path": "skills/plan-file-first/SKILL.md",
+      "sha256": "cd144d43c19d9f3414b45449cd8ead4abe41fe1ca40abfcb210e68ad860dd119"
+    },
+    {
+      "path": "skills/process-ledger-cleanup/SKILL.md",
+      "sha256": "f9f56e77e83b835cbf0b8a9239ff83d6abd4e018ca6636c5e801ea43f8c930ef"
+    },
+    {
+      "path": "skills/pwsh-gnu-bridge/references/encoding-exit-codes.md",
+      "sha256": "71534ea4c684970dfc74de70987ff469365f69181584ed848cf9513597b37efc"
+    },
+    {
+      "path": "skills/pwsh-gnu-bridge/references/git-bash-fallback.md",
+      "sha256": "b43c6dea1247b66a786e7f16cabb661339f5a11d4f7ebcdfc4fdd2a6cab6c39a"
+    },
+    {
+      "path": "skills/pwsh-gnu-bridge/references/gnu-tools-in-pwsh.md",
+      "sha256": "fc403891a5d289b115a6355103166d7ac7418035d04ed849675616625ecaf10f"
+    },
+    {
+      "path": "skills/pwsh-gnu-bridge/references/powershell7-command-rules.md",
+      "sha256": "101bfa2d30edf75053b5790b1b3a2137fb2190e42ffdf427cad54e3c20a9eb99"
+    },
+    {
+      "path": "skills/pwsh-gnu-bridge/SKILL.md",
+      "sha256": "e1392531b8b038c20b252598ba8a96f2bc12b8d3d3bad8f2c9e861d99d938b40"
+    },
+    {
+      "path": "skills/review-triage-archaeology/SKILL.md",
+      "sha256": "a4c22942ccd28a8d4ad1375a29afe27bf90fed3fcb6dc1d51c8f0ee54fa4556b"
+    },
+    {
+      "path": "skills/zcode-plan-first/SKILL.md",
+      "sha256": "7a12a133269093f37d29d13767248ec2fd58ed8e31b1a170afcc9ec4a1793d84"
+    },
+    {
+      "path": "skills/branch-surgery/SKILL.md",
+      "sha256": "ab2f1bd3681e681a335c2a2804ec98a1950270428a86511d256d8da383564be2"
+    },
+    {
+      "path": "skills/rework-human-clean/SKILL.md",
+      "sha256": "76bd3b33d5ed8d6eff5381338ac63ff2e8fc174f8a7036af58f3823deb60971a"
+    },
+    {
+      "path": "skills/baseline-redlist/SKILL.md",
+      "sha256": "d842b700d1a6da78f80516e187976ea9585c1b752ab151d675649edbf016f341"
+    },
+    {
+      "path": "skills/command-delivery/SKILL.md",
+      "sha256": "8db36b7e0024ab79ff3ebc6697b600322ceb744a243bf49d786bf88009d7baeb"
+    },
+    {
+      "path": "skills/runtime-kilocode-execution-governance/SKILL.md",
+      "sha256": "603bf242ea68127a878aa42f0bd172e76e8953904162acd5a5a746a91f062af7"
+    },
+    {
+      "path": "skills/runtime-kilocode-plan-writer-governance/SKILL.md",
+      "sha256": "55d0c04e6b31a4a1eb91cab0f5970b4ceaa0684c8aab435d5757a696bb1a0b8b"
+    },
+    {
+      "path": "skills/runtime-kilocode-plan-reviewer-governance/SKILL.md",
+      "sha256": "cc227b2c94a9ec2f01dc2b9780ec3de9c10bd25b512d8fd265cb6da694ddb5cd"
+    },
+    {
+      "path": "skills/runtime-kilocode-pr-reviewer-governance/SKILL.md",
+      "sha256": "2c1086604dd1054aedb6240ea1213c812c14de45a451872f0ed480e7418b6799"
+    },
+    {
+      "path": "skills/runtime-codebuddy-execution-governance/SKILL.md",
+      "sha256": "229102641bf4a2e4f134554d11321bdcdd6b3b845e974971041d5d6c449b87ea"
+    },
+    {
+      "path": "skills/runtime-codebuddy-plan-writer-governance/SKILL.md",
+      "sha256": "e73c669c0d20d0d16a439d4197cd35f18bd2517a5d3ab1a632fc32d5453d2b16"
+    },
+    {
+      "path": "skills/runtime-codebuddy-plan-reviewer-governance/SKILL.md",
+      "sha256": "fc5ba0e249b425e5049cf0f4b3ecb4ece2d77a9c139c1b9e5d3e74ec992fe964"
+    },
+    {
+      "path": "skills/runtime-codebuddy-pr-reviewer-governance/SKILL.md",
+      "sha256": "c865d56640b69e69e83fbb158c1d57c9dfceee16f675f9127ef2f9c8e22797e7"
+    },
+    {
+      "path": "skills/runtime-zcode-execution-governance/SKILL.md",
+      "sha256": "73758817153621509b0649caffb3bdef5afd086b32219fb164bce66e51a2eb84"
+    },
+    {
+      "path": "skills/runtime-zcode-plan-writer-governance/SKILL.md",
+      "sha256": "755d79f4f3f8b136262d0990e56b7db4edb134e867d089595098fd1db9932191"
+    },
+    {
+      "path": "skills/runtime-zcode-plan-reviewer-governance/SKILL.md",
+      "sha256": "2bcfd42c47ce08f61ad6ddd2d5b65f0013dd90c3236cc6e5f22d28ed8af74941"
+    },
+    {
+      "path": "skills/runtime-zcode-pr-reviewer-governance/SKILL.md",
+      "sha256": "bbf74549c2cedbeb648dd6a446dd814bd0ff51f6b49db2c8a580a5435af42a9a"
+    },
+    {
+      "path": "kilocode/AGENTS.md",
+      "sha256": "7db99c6a1979b2c568fa111887371c8ca26cf073707bab24983f1ba96003b0d5"
+    },
+    {
+      "path": "kilocode/agents/plan-reviewer-sp.md",
+      "sha256": "ce41ae90b985b3330d5e14d68d1dddb2c262f94e9db461b940b462aa90606d63"
+    },
+    {
+      "path": "kilocode/agents/plan-writer-sp.md",
+      "sha256": "a67185bf4e18826b403471e518db6fc83166720abbb4c775302dfa9a5e8c8b9f"
+    },
+    {
+      "path": "kilocode/agents/pr-reviewer-sp.md",
+      "sha256": "05b726ea04dc0bf3eca373116631c5f318b4525288fe03b4136075f80b7b6bdd"
+    },
+    {
+      "path": "kilocode/README.md",
+      "sha256": "a358259e748e8c50d9a4e6500138007f700a77d1ceea90a48e0b5c70cccc550b"
+    },
+    {
+      "path": "kilocode/permission-template.md",
+      "sha256": "244c2b340e3a1957d0ce0f717453bca3baa6e4ba5551cef803273b655cb778c5"
+    },
+    {
+      "path": "kilocode/pic/原生人格.png",
+      "sha256": "84b217c94f0064ad74d9033d8ced451f8dd74591eaf7106f5fbfad6e8ac589c1"
+    },
+    {
+      "path": "kilocode/pic/覆盖人格.png",
+      "sha256": "baeee401439a60649f2474e7bc60dd7a193de2e28b925782e92822c7a53827fa"
+    },
+    {
+      "path": "codebuddy/AGENTS.md",
+      "sha256": "9b56642adb08bd7574d69305c78163552331ed788a4c54e8eb756f9d2a42cf33"
+    },
+    {
+      "path": "codebuddy/agents/plan-reviewer-sp.md",
+      "sha256": "5fc6330411e1d1efc325a30859cbeeee29842229f10313d54f73a6d68b341829"
+    },
+    {
+      "path": "codebuddy/agents/plan-writer-sp.md",
+      "sha256": "500d305805c63640906f73dadb3b78b6f707140a7b9d2702f378a5d7339d751f"
+    },
+    {
+      "path": "codebuddy/agents/pr-reviewer-sp.md",
+      "sha256": "fe1a2c5b9c519734ae1bf800ce958010cd6238c0df78c325df6e263a2c8233c1"
+    },
+    {
+      "path": "codebuddy/README.md",
+      "sha256": "cc0df27b7d9b40576f709fca5f92018d0ec9d963eeec4e431769c1e7a9204f63"
+    },
+    {
+      "path": "zcode/AGENTS.md",
+      "sha256": "ec2b7fdc39ca5a7c29166988fbea7485e8a6be1d9739e83ad1b85ebf80e22c67"
+    },
+    {
+      "path": "zcode/agents/plan-reviewer-subagent-sp.md",
+      "sha256": "e7ea42553b28168a72c6a6eee9c348353f8518a7374062b2637924e864c19a00"
+    },
+    {
+      "path": "zcode/agents/plan-writer-subagent-sp.md",
+      "sha256": "2f48643d11372b6ffc884cbbf664573fba665961716d12634c6ed9e86e820d40"
+    },
+    {
+      "path": "zcode/agents/pr-reviewer-subagent-sp.md",
+      "sha256": "8cbe4e2393a600eba072edbf4ed60862a411c7e4faca573aa48fb9e468082ed5"
+    },
+    {
+      "path": "zcode/README.md",
+      "sha256": "68f0434594ff9cebaca7e8bb1831310f58d3d243f190b149522824c385ec30bb"
+    },
+    {
+      "path": ".github/assets/badges/icon-code.svg",
+      "sha256": "343aae3a46a634f731fb83643016ee6c7384c0526be8421eebeddb7521181e3d"
+    },
+    {
+      "path": ".github/assets/badges/icon-file.svg",
+      "sha256": "871547e7f6417f2111eb8275def8e5e04053b2e7efc94706429a211554b35d17"
+    },
+    {
+      "path": ".github/assets/badges/icon-git-pull-request.svg",
+      "sha256": "6474771a242acb706dd6080424c570aee0c170d629764a50bdf20260482740cc"
+    },
+    {
+      "path": ".github/assets/badges/icon-issue-opened.svg",
+      "sha256": "be6901863bde360aa9981d509ad34dfbdd11bc1c4ef96e34eeaeedab20373285"
+    },
+    {
+      "path": ".github/assets/badges/icon-link-external.svg",
+      "sha256": "652040e7ca7be4d71968a35efd9d041feb6b1a08a90e36c5f3536fd2ea3d15cf"
+    },
+    {
+      "path": ".github/assets/badges/icon-link.svg",
+      "sha256": "c5e60a0bba197a7002bd52f4aa8de3c5434a357a411b279cadc42687d8170752"
+    },
+    {
+      "path": ".github/assets/badges/icon-pencil.svg",
+      "sha256": "dcd57eefde1cc4622997f9e55469b49281b9938ac90344c49c39bfa18f460a8e"
+    },
+    {
+      "path": ".github/assets/badges/icon-tasklist.svg",
+      "sha256": "693c5c826611948711204452ddf5af09eb7584550eaf40cce4b3dacfb42e196a"
+    },
+    {
+      "path": ".github/assets/badges/失败-crimson-flat.svg",
+      "sha256": "d7e63de7692903cf37e2c92cc60255873a0eb0f2ab15700720185402ed108faf"
+    },
+    {
+      "path": ".github/assets/badges/已更新-teal-flat.svg",
+      "sha256": "de194509fb9744334e10274a073c3a36543593c97055ab42cf5a93a4a1b6bde0"
+    },
+    {
+      "path": ".github/assets/badges/已生成_但head过期-purp-flat.svg",
+      "sha256": "31c6a21403732b3a585a763bf80f99ac802ee3390df66e08dd258006548c826f"
+    },
+    {
+      "path": ".github/assets/badges/未生成-blueviolet-flat.svg",
+      "sha256": "256aaa29871267d6154e384fc561109bc64350aa39f492f2352f3058481b9368"
+    },
+    {
+      "path": ".github/assets/badges/状态-审查中-d97706-flat.svg",
+      "sha256": "12c99530e80e17b9b8d501f0b9a997b07ee48192cfe37290024fe8fde98387ed"
+    },
+    {
+      "path": ".github/assets/badges/状态-审查失败-crimson-flat.svg",
+      "sha256": "ce05f686e1862d520c27cc1c099803ebd5525daa16aa00fa91baea49e31f90e1"
+    },
+    {
+      "path": ".github/assets/badges/状态-审查完成-2da44e-flat.svg",
+      "sha256": "cb91f7cec48bc6eb6c5a9fdedafd61d52a56cd1a40ef4fc8ad0304e3157e05fb"
+    },
+    {
+      "path": ".github/assets/badges/状态-缺席-8c959f-flat.svg",
+      "sha256": "0ebe1cced41ce12e3009c988a6a4b162c4c5cdffc678673fd435843209e66353"
+    },
+    {
+      "path": ".github/assets/badges/状态-跳过审查-8c959f-flat.svg",
+      "sha256": "cbc36a92e94dec17ab1eb6779cee73855bd83e037c22b362c16a83fdec3c2aae"
+    },
+    {
+      "path": ".github/assets/badges/状态-需人工触发-d97706-flat.svg",
+      "sha256": "f41e673f0600078140e1f7dda6a7b7b54f515f95ed21b5e286606807d116bfcb"
+    },
+    {
+      "path": ".github/assets/badges/风险评级-中-d97706-flat.svg",
+      "sha256": "fe2f3ef7ae7cbdf0278fcde9ecd1ccefd74a95eb12cf1190249fbb0ebb37dee7"
+    },
+    {
+      "path": ".github/assets/badges/风险评级-低-2da44e-flat.svg",
+      "sha256": "063cf23146a6cdf7592d7fa563011392fcdf8829aca43db37a3ea15991ba7b23"
+    },
+    {
+      "path": ".github/assets/badges/风险评级-高-d93f0b-flat.svg",
+      "sha256": "df26587671a8d48767d265e385e8a46f7286781d59ca04c64fd9b8f8e92848a5"
+    },
+    {
+      "path": ".github/workflows/auto-fill-pr.yml",
+      "sha256": "2b09684b959ce7d8a9049402a61cc3b1a33b4f3a9ae289bc2e7156a370bd0035"
+    },
+    {
+      "path": ".github/workflows/bot-review-labeler.yml",
+      "sha256": "88a3bccd21a4baa16238a8aeba64997db1fcea09038d2fa02274685b4703a0bb"
+    },
+    {
+      "path": ".github/workflows/pr-cleanup-reset.yml",
+      "sha256": "b39853446c2e456b80e78fd495594fecb95875c301562ff086f8eee206b5e66e"
+    },
+    {
+      "path": ".github/scripts/auto-fill-pr.mjs",
+      "sha256": "50ff32bdaf2132985f9f7775772c19d6e7c8272ad8646a77e6c13e431511eab1"
+    },
+    {
+      "path": ".github/scripts/bot-review-labeler.mjs",
+      "sha256": "97cd988cdfb737912a975bc27fff8c74cbe88da51fad69abe6b93afbe5fbe1fa"
+    },
+    {
+      "path": ".github/scripts/gh-client.mjs",
+      "sha256": "01c0725f8bb782d91c0a89ee227a4f5441834ada0b9a4165f9992b3c93a3a561"
+    },
+    {
+      "path": ".github/scripts/pr-cleanup-reset.sh",
+      "sha256": "fd48a5257fe01280238bace8f7502528a0432d360aa113673b7a2350da8357d4"
+    },
+    {
+      "path": ".github/scripts/set-agnes-config.ps1",
+      "sha256": "86d331e97fbb0426f24c11d003e342af521e492c693e6c29a0e71dbfd72e00aa"
+    },
+    {
+      "path": ".github/pull_request_template.md",
+      "sha256": "3b0e141b365007b4af5a4d89b077b1ef76b5b27f4adb88a3c1cee3c678600d97"
+    },
+    {
+      "path": ".github/rulesets/allow-bot-workflow-triggers.json",
+      "sha256": "f0a84ce4ab94a12d0bae1c89e4d7d953aa857b68459c0af76125504660c783a3"
+    },
+    {
+      "path": ".gitattributes",
+      "sha256": "cadd603bd12f4804da5aa0156ff963b52173762413181555034a50e9d72816f5"
+    },
+    {
+      "path": "LICENSE",
+      "sha256": "c1dc52365a54645f36040304a65ff6222ab7dc9a42f959b35032521288596547"
+    },
+    {
+      "path": "BRANCH-MODEL.md",
+      "sha256": "af3e39958c6e45f2dbe472088ad59a2b327b11ef546789b08b42da5ff6e55fa6"
+    }
+  ],
+  "timestamp": "2026-12-17T10:52:15.508Z"
+}

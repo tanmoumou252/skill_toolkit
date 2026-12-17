@@ -1,0 +1,14 @@
+{
+  "name": "plan-governor-mcp",
+  "version": "6.3.0",
+  "private": true,
+  "engines": {
+    "node": ">=20"
+  },
+  "type": "commonjs",
+  "description": "双实例能力绑定 + 恒定最严档执法的受控终端与受控写/租约/台账 MCP server（零外部依赖）",
+  "main": "plan-governor.js",
+  "scripts": {
+    "webui": "node webui.js"
+  }
+}
