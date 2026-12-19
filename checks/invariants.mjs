@@ -5,6 +5,7 @@ import {
   AGENT_KEYS,
   SKILL_KEYS,
   PRIVATE_AGENT_KEYS,
+  PLATFORMS,
   KILOCODE_FORBIDDEN_AGENT_KEYS,
   KILOCODE_MAP_KEYS,
   KILOCODE_REVIEWER_ROLES,
@@ -98,7 +99,7 @@ export function classify(path) {
 
 export function platformOf(path) {
   const head = path.split('/')[0];
-  return ['kilocode', 'codebuddy', 'zcode'].includes(head) ? head : null;
+  return PLATFORMS.includes(head) ? head : null;
 }
 
 export function roleOf(path) {
@@ -191,7 +192,7 @@ export function unscannedRoots(topLevelDirNames, scanRoots) {
 // 根（如任何 checkout 跑过包管理器都会出现的 node_modules），不构成"未登记平台目录"。
 // 零依赖纪律：不引 child_process 调 git 做 gitignore 语义过滤（子进程使 checks 套件脱离纯函数
 // 可测域、引入平台二进制依赖与输出解析脆弱面），采用显式登记表 + 漂移断言同级兜底。
-export const SCAN_ROOTS = ['kilocode', 'codebuddy', 'zcode', 'skills'];
+export const SCAN_ROOTS = ['kilocode', 'codebuddy', 'zcode', 'openchamber', 'skills'];
 export const NON_PLATFORM_ROOTS = ['checks', 'mcp', 'spec'];
 export const BUILD_ARTIFACT_ROOTS = ['node_modules'];
 export const ENTRY_GATE_IDS = ['unscanned-root-directory', 'unclassified-platform-file'];
@@ -200,7 +201,7 @@ export const ENTRY_GATE_IDS = ['unscanned-root-directory', 'unclassified-platfor
 export const FRESHNESS_GATE_IDS = ['generated-product-stale', 'generated-product-spec-error'];
 // 工具表对账闸 id 登记（单一事实源）：检测逻辑由 run.mjs 消费 tool-table-parity 承载，id 登记于此使
 // allInvariantIds() 正向枚举含该闸（run.mjs 零违规时输出 OK <id> 行），杜绝绿色盲区。
-export const TOOL_PARITY_GATE_IDS = ['tool-parity-kilocode-missing', 'tool-parity-kilocode-unknown', 'tool-parity-zcode-missing', 'tool-parity-zcode-unknown', 'tool-parity-retired-drift', 'tool-parity-load-fault'];
+export const TOOL_PARITY_GATE_IDS = ['tool-parity-kilocode-missing', 'tool-parity-kilocode-unknown', 'tool-parity-zcode-missing', 'tool-parity-zcode-unknown', 'tool-parity-openchamber-missing', 'tool-parity-openchamber-unknown', 'tool-parity-retired-drift', 'tool-parity-load-fault'];
 // reviewer 清单条目数双写对账闸 id 登记（单一事实源）：逻辑由 run.mjs 消费 reviewer-checklist-parity
 //   承载；mismatch 为双写漂移，load-fault 为装载失败（产物/清单缺失，非漂移），两 id 分流。
 export const REVIEWER_CHECKLIST_PARITY_GATE_IDS = ['reviewer-checklist-parity-mismatch', 'reviewer-checklist-parity-load-fault'];
@@ -663,6 +664,7 @@ const RUNTIME_EXECUTION_PACKS = [
   'skills/runtime-kilocode-execution-governance/SKILL.md',
   'skills/runtime-codebuddy-execution-governance/SKILL.md',
   'skills/runtime-zcode-execution-governance/SKILL.md',
+  'skills/runtime-openchamber-execution-governance/SKILL.md',
 ];
 
 function checkRuntimeRouting(files, push) {
@@ -943,7 +945,7 @@ export function runAll(files, leaseScanFiles = files) {
 
   // 租约占用契约：lease 派生状态不得再出现 TTL/陈旧/年龄语义；file-lock stale reaper 不在本闸范围。
   // 扫描面＝leaseScanFiles（run.mjs 注入 mcp 根源文件补全名义面；缺省回落 files，单元夹具语义不变）。
-  const LEASE_TOKEN_FILE_RE = /^(mcp|mcp\/tests|checks|spec|skills|zcode|kilocode|codebuddy)\//;
+  const LEASE_TOKEN_FILE_RE = /^(mcp|mcp\/tests|checks|spec|skills|zcode|kilocode|codebuddy|openchamber)\//;
   const LEASE_TTL_TOKENS = [
     'LEASE_TTL_MS', 'STALE_RECOVERED', 'STALE_OTHER_LEASE', 'TTL 过期自愈', 'TTL 自愈接管',
     'age_ms',

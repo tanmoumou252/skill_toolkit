@@ -105,7 +105,7 @@ if (freshGate.specError !== null) {
   violations.push({ id: 'generated-product-spec-error', path: 'spec', msg: '新鲜度闸无法评估（spec/manifest 装载失败，非产物陈旧）: ' + freshGate.specError });
 }
 for (const stalePath of freshGate.payload) {
-  violations.push({ id: 'generated-product-stale', path: stalePath, msg: 'spec 已变更而三端产物未重生成，运行 node checks/build-agents.mjs 重生成' });
+  violations.push({ id: 'generated-product-stale', path: stalePath, msg: 'spec 已变更而平台产物未重生成，运行 node checks/build-agents.mjs 重生成' });
 }
 // 工具表对账闸（freshness-style）：server tools/list vs Kilo/ZCode 能力声明；装载失败归 tool-parity-load-fault。
 try {

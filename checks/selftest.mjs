@@ -79,7 +79,7 @@ const has = (files, id, p) => runAll(files).some((v) => v.id === id && (!p || v.
 //   要么属历史裁决项（product-size-budget-refit-declared、historical-policy-wording-restored）；
 //   可安全降为存在性检查的②类散文钉＝0。故此举实为"贴 Tier 标签的自我分类文档动作"，非批量松绑代码动作。
 // 各族 Tier 归属（以 check id 定位，免行号漂移）：gwc 授权族＝git-write-confirm-clause-registered/-detected/
-//   -clean-not-flagged/-boundary/-six-carriers/-all-carriers-detected/twelve-products-covered 七条＝A；
+//   -clean-not-flagged/-boundary/-eight-carriers/-all-carriers-detected/thirty-two-products-covered 七条＝A；
 //   r4 义务锁＝r4-exit-surface-audit-detected/r4-commitment-sweep-detected/r4-archive-pointer-detected/
 //   r4-locks-all-carriers-detected/r4-locks-clean-not-flagged/r4-locks-scope-locked 六条＝A；
 //   clause-direct-dispatch-header＝-detected/-clean-not-flagged/-scope-locked 三条＝A；
@@ -241,7 +241,7 @@ check(
     && !has([{ path: ZC_SKILL, text: ddSkillOk }], 'clause-direct-dispatch-header', ZC_SKILL),
 );
 // 作用域锁死：expect 刻意只收 ZCode 两份（kilocode 主代理人格即可编辑，无同款缺口），
-// 一旦被放宽到三端，本断言立即转红——这是"收窄 expect 以避免范围逃逸"的机器守卫。
+// 一旦被放宽到四端，本断言立即转红——这是"收窄 expect 以避免范围逃逸"的机器守卫。
 // 夹具含同款缺口文案但不在 expect 内；夹具会触发其他 id 的违反，断言按 id 过滤不受干扰。
 check(
   'clause-direct-dispatch-header-scope-locked',
@@ -252,7 +252,7 @@ check(
 );
 
 // 11c) 义务反蒸发锁（三条 token 条款）：锁出口面（离开系统）、枚举回查（承诺图）、溯源指针（细则归档）
-//   三个技术专名在 6 件 reviewer 产物必含——任何压缩/改写静默摘除 token 即 clause-<id> 判红，
+//   三个技术专名在 8 件 reviewer 产物必含——任何压缩/改写静默摘除 token 即 clause-<id> 判红，
 //   防此类压缩摘除事故复发（该事故当时全树 grep 零命中而套件恒绿）。
 //   红绿账目（依 11b 先例，同文件红绿账目口径）：登记前（registry 无该三 id）四条正例必 FAIL
 //   [PASS-RED]＝本任务真红来源（三 detected＋all-carriers）；两条反例（clean/scope-locked）
@@ -260,13 +260,13 @@ check(
 //   expect 意外收窄漏端，scope-locked 防 expect 放宽溢出到 AGENTS/plan-writer（无该义务载体面）。
 const R4_REVIEWER = 'kilocode/agents/plan-reviewer-sp.md';
 const R4_IDS = ['clause-review-exit-surface-audit', 'clause-review-enumeration-commitment-sweep', 'clause-review-axis-archive-pointer'];
-const R4_ALL6 = ['kilocode/agents/plan-reviewer-sp.md', 'kilocode/agents/pr-reviewer-sp.md', 'codebuddy/agents/plan-reviewer-sp.md', 'codebuddy/agents/pr-reviewer-sp.md', 'zcode/agents/plan-reviewer-subagent-sp.md', 'zcode/agents/pr-reviewer-subagent-sp.md'];
+const R4_ALL8 = ['kilocode/agents/plan-reviewer-sp.md', 'kilocode/agents/pr-reviewer-sp.md', 'codebuddy/agents/plan-reviewer-sp.md', 'codebuddy/agents/pr-reviewer-sp.md', 'zcode/agents/plan-reviewer-subagent-sp.md', 'zcode/agents/pr-reviewer-subagent-sp.md', 'openchamber/agents/plan-reviewer-subagent-sp.md', 'openchamber/agents/pr-reviewer-subagent-sp.md'];
 const r4Full = ['---', 'mode: subagent', 'description: d', 'options:', '  id: plan-reviewer-sp', '---', '', '正交检查轴各轴细则归档于 spec/anchor-library/，本处不复述。', '改变了一切离开系统的字符串/格式/计数吗，全库检索/枚举盘点/承诺图做了吗？', ''].join('\n');
 const r4Erased = ['---', 'mode: subagent', 'description: d', 'options:', '  id: plan-reviewer-sp', '---', '', '出口面影响都复核了吗？各轴细则见锚库。', ''].join('\n');
 check('r4-exit-surface-audit-detected', has([{ path: R4_REVIEWER, text: r4Erased }], 'clause-review-exit-surface-audit', R4_REVIEWER));
 check('r4-commitment-sweep-detected', has([{ path: R4_REVIEWER, text: r4Erased }], 'clause-review-enumeration-commitment-sweep', R4_REVIEWER));
 check('r4-archive-pointer-detected', has([{ path: R4_REVIEWER, text: r4Erased }], 'clause-review-axis-archive-pointer', R4_REVIEWER));
-check('r4-locks-all-carriers-detected', R4_IDS.every((id) => R4_ALL6.every((p) => has(R4_ALL6.map((q) => ({ path: q, text: r4Erased })), id, p))));
+check('r4-locks-all-carriers-detected', R4_IDS.every((id) => R4_ALL8.every((p) => has(R4_ALL8.map((q) => ({ path: q, text: r4Erased })), id, p))));
 check('r4-locks-clean-not-flagged', !has([{ path: R4_REVIEWER, text: r4Full }], 'clause-review-exit-surface-audit') && !has([{ path: R4_REVIEWER, text: r4Full }], 'clause-review-enumeration-commitment-sweep') && !has([{ path: R4_REVIEWER, text: r4Full }], 'clause-review-axis-archive-pointer'));
 check('r4-locks-scope-locked', !runAll([
   { path: 'kilocode/AGENTS.md', text: '本文件不含三 token 的治理散文。' },
@@ -700,13 +700,14 @@ check('assert-carrier-derived-fourth-platform',
 check('assert-carrier-derived-missing-carrier-failclosed',
   has([{ path: 'zcode/agents/plan-writer-subagent-sp.md', text: zcodeSubagentFm + LEASE_MARKERS }], 'dispatch-carrier-derived', 'zcode/AGENTS.md'));
 
-// 74 正例：三端编排拓扑齐全、各自派生载体三标记在场 ⇒ 租约三闸与派生闸零违反。
+// 74 正例：四端编排拓扑齐全、各自派生载体三标记在场 ⇒ 租约三闸与派生闸零违反。
 const leaseAllGood = [
   { path: 'kilocode/AGENTS.md', text: '本文不承载租约义务（载体是编排器代理文件）。\n' },
   { path: 'kilocode/agents/plan-writer-sp.md', text: kiloWriterFm + LEASE_MARKERS },
   { path: 'codebuddy/AGENTS.md', text: '本文不承载租约义务（载体是编排器代理文件）。\n' },
   { path: 'codebuddy/agents/plan-writer-sp.md', text: cbWriterFm + LEASE_MARKERS },
   { path: 'zcode/AGENTS.md', text: LEASE_MARKERS },
+  { path: 'openchamber/AGENTS.md', text: LEASE_MARKERS },
 ];
 check('assert-carrier-derived-positive-control',
   runAll(leaseAllGood).filter((v) => LEASE_IDS.includes(v.id)).length === 0,
@@ -716,13 +717,13 @@ check('assert-carrier-derived-positive-control',
 check('assert-carrier-derived-missing-reported-once',
   runAll([{ path: 'zcode/agents/plan-writer-subagent-sp.md', text: zcodeSubagentFm }])
     .filter((v) => v.id === 'dispatch-carrier-derived' && v.path === 'zcode/AGENTS.md').length === 1);
-// 扫描根差集闸：SCAN_ROOTS 硬编码四目录，新顶层平台目录从不被 walk、其文件对全部闸门不存在，
+// 扫描根差集闸：SCAN_ROOTS 硬编码五目录，新顶层平台目录从不被 walk、其文件对全部闸门不存在，
 // 必须在入口大声报错；点目录不构成平台根（内部内存），已登记非平台根（checks/mcp）不误伤。
 check('assert-unscanned-root-directory-detected',
-  unscannedRoots(scanEntryDirNames(['kilocode', 'codebuddy', 'zcode', 'skills', 'checks', 'mcp', 'newplat', '.kilo']), ['kilocode', 'codebuddy', 'zcode', 'skills']).join(',') === 'newplat');
+  unscannedRoots(scanEntryDirNames(['kilocode', 'codebuddy', 'zcode', 'openchamber', 'skills', 'checks', 'mcp', 'newplat', '.kilo']), ['kilocode', 'codebuddy', 'zcode', 'openchamber', 'skills']).join(',') === 'newplat');
 // 未登记平台 fail-loud 闸：平台治理/代理形态路径若未被 CLASSES 登记分类，必须显式检出，
 // 不得被 classify 过滤静默丢弃（静默丢弃=已登记根内新平台文件全部闸门失效且零信号）。
-// 登记三平台与非平台根形态路径为反例（不误伤）。
+// 登记四平台与非平台根形态路径为反例（不误伤）。
 check('assert-unclassified-platform-file-detected',
   unclassifiedPlatformFiles([
     { path: 'foo/AGENTS.md', text: 'x' },
@@ -735,11 +736,11 @@ check('assert-unclassified-platform-file-detected',
   ]).join(',') === 'foo/AGENTS.md,foo/agents/bar.md');
 // 79 闸 A 构建产物豁免：node_modules 等本地构建产物根不构成未登记扫描根；真实未登记平台目录仍咬。
 check('assert-scan-entry-ignores-build-artifacts',
-  scanEntryDirNames(['kilocode', 'codebuddy', 'zcode', 'skills', 'checks', 'mcp', 'node_modules', '.kilo', 'newplat']).join(',') === 'kilocode,codebuddy,zcode,skills,newplat'
-  && unscannedRoots(scanEntryDirNames(['node_modules', 'newplat']), ['kilocode', 'codebuddy', 'zcode', 'skills']).join(',') === 'newplat');
+  scanEntryDirNames(['kilocode', 'codebuddy', 'zcode', 'openchamber', 'skills', 'checks', 'mcp', 'node_modules', '.kilo', 'newplat']).join(',') === 'kilocode,codebuddy,zcode,openchamber,skills,newplat'
+  && unscannedRoots(scanEntryDirNames(['node_modules', 'newplat']), ['kilocode', 'codebuddy', 'zcode', 'openchamber', 'skills']).join(',') === 'newplat');
 // 80 登记常量单一事实源漂移断言：run.mjs 报错文案引用的常量名必须与代码实参同源。
 check('assert-scan-registry-constants-drift',
-  invariants.SCAN_ROOTS.join(',') === 'kilocode,codebuddy,zcode,skills'
+  invariants.SCAN_ROOTS.join(',') === 'kilocode,codebuddy,zcode,openchamber,skills'
   && invariants.NON_PLATFORM_ROOTS.join(',') === 'checks,mcp,spec'
   && invariants.BUILD_ARTIFACT_ROOTS.join(',') === 'node_modules');
 // 81 入口闸 id 登记：防"删掉 run.mjs 闸调用、汇总与 OK 行静默消失"的接线漂移。
@@ -750,7 +751,7 @@ check('assert-entry-gate-ids-registered',
 //   （NON_PLATFORM_ROOTS 既滤于 scanEntryDirNames 又作死参再传入）即口径漂移面。
 check('assert-unscanned-roots-single-filter-source',
   unscannedRoots.length === 2
-  && unscannedRoots(scanEntryDirNames(['kilocode', 'codebuddy', 'zcode', 'skills', 'checks', 'mcp', 'node_modules', 'newplat', '.kilo']), ['kilocode', 'codebuddy', 'zcode', 'skills']).join(',') === 'newplat'
+  && unscannedRoots(scanEntryDirNames(['kilocode', 'codebuddy', 'zcode', 'openchamber', 'skills', 'checks', 'mcp', 'node_modules', 'newplat', '.kilo']), ['kilocode', 'codebuddy', 'zcode', 'openchamber', 'skills']).join(',') === 'newplat'
   && scanEntryDirNames(['checks', 'mcp', 'node_modules', '.kilo', 'newplat']).join(',') === 'newplat');
 // 105 registry 原子锚点：四问职责正文/结果表标题/计划作者义务正文被删除必须判红（子串必含条款逐条登记）。
 // 红绿账目（登记前 clause id 不存在 ⇒ detected 必 FAIL＝真红；反例空桩即 PASS）。
@@ -776,7 +777,7 @@ const INV_FM = ['---', 'name: pw', 'description: d', 'tools: []', '---', ''];
 const ANCHOR_A = '未见红严禁开工';
 const mk = (lines) => lines.join('\n');
 const invBase = () => PLATFORMS.map((p) => ({ path: `${p}/agents/pw.md`, text: mk([...INV_FM, '前导段', ANCHOR_A, '条款体', '尾段']) }));
-// 106 三端同文 ⇒ 全部差异面为零（反例，锚切分不产生假差异）。
+// 106 四端同文 ⇒ 全部差异面为零（反例，锚切分不产生假差异）。
 check('inv-identical-zero-diff',
   (() => { const r = inventory(invBase()); return r.anchorSet.diffs.length === 0 && r.sections.diffs.length === 0 && r.frontmatter.diffs.length === 0 && r.fences.diffs.length === 0; })());
 // 107 锚集差：一端缺锚文本 ⇒ anchor-set 恰一条、side=missing（锚集差本身记为一条差异）。
@@ -790,7 +791,7 @@ check('inv-fm-key-extra-detected',
 // 109 围栏内隔离：围栏内差异不进正文块差异、单独归 fences 面（与 lineView 围栏掩蔽同口径）。
 const BT = String.fromCharCode(96, 96, 96);
 check('inv-fence-isolation',
-  (() => { const f = invBase(); f[0].text = mk([...INV_FM, '前导段', ANCHOR_A, BT, '示例 A', BT, '尾段']); f[1].text = mk([...INV_FM, '前导段', ANCHOR_A, BT, '示例 B 不同内容', BT, '尾段']); f[2].text = mk([...INV_FM, '前导段', ANCHOR_A, BT, '示例 A', BT, '尾段']);
+  (() => { const f = invBase(); f[0].text = mk([...INV_FM, '前导段', ANCHOR_A, BT, '示例 A', BT, '尾段']); f[1].text = mk([...INV_FM, '前导段', ANCHOR_A, BT, '示例 B 不同内容', BT, '尾段']); f[2].text = mk([...INV_FM, '前导段', ANCHOR_A, BT, '示例 A', BT, '尾段']); for (let k = 3; k < f.length; k += 1) f[k].text = mk([...INV_FM, '前导段', ANCHOR_A, BT, '示例 A', BT, '尾段']);
     const r = inventory(f); return r.sections.diffs.length === 0 && r.fences.diffs.length === 1; })());
 // 110 反例：围栏内同文 ⇒ fences 面为零（防隔离面误伤）。
 check('inv-fence-clean-not-flagged',
@@ -802,18 +803,19 @@ check('inv-anchor-repeat-counted',
   (() => { const f = invBase(); f[0].text = mk([...INV_FM, '前导段', ANCHOR_A, '条款体', ANCHOR_A, '重复段']); const r = inventory(f);
     const d = r.anchorSet.diffs.find((d) => d.path === 'kilocode/agents/pw.md' && d.kind === 'anchor-repeat');
     return !!d && d.line === 10; })());
-// 112 三端围栏数不等：按出现序逐对配对，多出的围栏块计一条 fences 差异（不静默丢弃）。
+// 112 四端围栏数不等：按出现序逐对配对，多出的围栏块计一条 fences 差异（不静默丢弃）。
 check('inv-fence-count-unequal',
   (() => { const f = invBase(); f[1].text = mk([...INV_FM, '前导段', ANCHOR_A, BT, '示例', BT, BT, '多余围栏', BT, '尾段']); const r = inventory(f);
     return r.fences.diffs.length === 1; })());
 // 112b 组内第三成员压低组最小值：正文比较上界取逐对最小值而非全组最小值——
-//   三端计数 [3,3,1]：ref 与 B 计数相等但第二围栏正文不同，C 仅 1 围栏。修复前
+//   各端计数 [3,3,1]：ref 与 B 计数相等但第二围栏正文不同，C 仅 1 围栏。修复前
 //   组最小值=1 把 ref↔B 共位比较压成 1 格、第二围栏差异漏报（逐对契约：min(3,3)=3 → 命中）。
 check('inv-fence-content-pairwise-min',
   (() => { const f = invBase();
     f[0].text = mk([...INV_FM, '前导段', ANCHOR_A, '条款体', BT, 'seg1', BT, BT, 'seg2', BT, BT, 'seg3', BT, '尾段']);
     f[1].text = mk([...INV_FM, '前导段', ANCHOR_A, '条款体', BT, 'seg1', BT, BT, 'seg2-差', BT, BT, 'seg3', BT, '尾段']);
     f[2].text = mk([...INV_FM, '前导段', ANCHOR_A, '条款体', BT, 'seg1', BT, '尾段']);
+    for (let k = 3; k < f.length; k += 1) f[k].text = f[0].text;
     const r = inventory(f);
     return r.fences.diffs.filter((d) => d.reason === 'content').length === 1
       && r.fences.diffs.some((d) => d.reason === 'content' && d.pathB === 'codebuddy/agents/pw.md' && d.fenceIndex === 1)
@@ -973,7 +975,7 @@ check('build-freshness-stale-detected',
 // 未知平台目录 fail-loud：spec/platform/ 下非 PLATFORMS 目录被识别，
 // loadSpec 对其中含 manifest.json 者报错拒产（读盘判定在 CLI/loadSpec 层，selftest 依纯函数惯例只测识别函数）。
 check('build-unknown-platform-dir-rejected',
-  unknownPlatformDirs(['kilocode', 'codebuddy', 'zcode']).length === 0
+  unknownPlatformDirs(['kilocode', 'codebuddy', 'zcode', 'openchamber']).length === 0
   && unknownPlatformDirs(['kilocode', 'foo']).join(',') === 'foo');
 // specHash 确定性：同 spec 同 profiles 恒同哈希（深拷贝输入，排除对象同一性干扰；
 // sha256 前 12 位十六进制，node:crypto 内置零新依赖）。
@@ -989,7 +991,7 @@ check('build-generated-mark-injectable',
   build(B1_SPEC, B1_PROFILES, undefined, 'GENERATED from spec@v1; do not edit').every((p) => p.text.includes('GENERATED from spec@v1') && !p.text.includes('spec@<hash>')));
 
 // —— 真实 spec 装配 golden（期望值由装配契约推导：registry expect 域 + manifest 装配清单）——
-// 与上文合成用例不同，本组用例加载磁盘上的真实 spec/blocks 与三平台 manifest（loadSpec 语义的
+// 与上文合成用例不同，本组用例加载磁盘上的真实 spec/blocks 与四平台 manifest（loadSpec 语义的
 // 最小复现，经 fileURLToPath 锚定仓库根，不依赖 cwd），断言产物件数与关键锚段/载体/闸门文本在场。
 import fs from 'node:fs';
 import os from 'node:os';
@@ -1061,17 +1063,21 @@ check('build-tri-platform-rerun-grading-parity', (() => {
     'skills/runtime-codebuddy-pr-reviewer-governance/SKILL.md',
     'skills/runtime-zcode-plan-reviewer-governance/SKILL.md',
     'skills/runtime-zcode-pr-reviewer-governance/SKILL.md',
+    'skills/runtime-openchamber-plan-reviewer-governance/SKILL.md',
+    'skills/runtime-openchamber-pr-reviewer-governance/SKILL.md',
   ];
   const bad = products.filter((p) => { const t = realEffective(p); return !t.includes(graded) || t.includes(legacy); });
   return bad.length === 0;
-})(), '三端复审员/PR 复审员生成物复跑分级口径必须同源（含「基线失败转为通过不判 Critical」且无旧无条件「结论不一致判 Critical」句）');
+})(), '四端复审员/PR 复审员生成物复跑分级口径必须同源（含「基线失败转为通过不判 Critical」且无旧无条件「结论不一致判 Critical」句）');
 const LEDGER_PR_PRODUCTS = [
-  'kilocode/agents/pr-reviewer-sp.md', 'codebuddy/agents/pr-reviewer-sp.md', 'zcode/agents/pr-reviewer-subagent-sp.md',
-  'skills/runtime-kilocode-pr-reviewer-governance/SKILL.md', 'skills/runtime-codebuddy-pr-reviewer-governance/SKILL.md', 'skills/runtime-zcode-pr-reviewer-governance/SKILL.md',
+  'kilocode/agents/pr-reviewer-sp.md', 'codebuddy/agents/pr-reviewer-sp.md', 'zcode/agents/pr-reviewer-subagent-sp.md', 'openchamber/agents/pr-reviewer-subagent-sp.md',
+  'skills/runtime-kilocode-pr-reviewer-governance/SKILL.md', 'skills/runtime-codebuddy-pr-reviewer-governance/SKILL.md', 'skills/runtime-zcode-pr-reviewer-governance/SKILL.md', 'skills/runtime-openchamber-pr-reviewer-governance/SKILL.md',
 ];
 const LEDGER_WRITER_PRODUCTS = [
   'kilocode/agents/plan-writer-sp.md', 'codebuddy/agents/plan-writer-sp.md', 'zcode/agents/plan-writer-subagent-sp.md', 'zcode/AGENTS.md',
+  'openchamber/agents/plan-writer-sp.md',
   'skills/runtime-kilocode-plan-writer-governance/SKILL.md', 'skills/runtime-codebuddy-plan-writer-governance/SKILL.md', 'skills/runtime-zcode-plan-writer-governance/SKILL.md', 'skills/runtime-zcode-execution-governance/SKILL.md',
+  'skills/runtime-openchamber-plan-writer-governance/SKILL.md',
 ];
 check('ledger-receipt-contract-in-generated-reviewers', LEDGER_PR_PRODUCTS.every((p) => realEffective(p).includes('LEDGER_RECEIPT=')), LEDGER_PR_PRODUCTS.filter((p) => !realEffective(p).includes('LEDGER_RECEIPT=')).join(','));
 check('ledger-params-contract-in-generated-writers', LEDGER_WRITER_PRODUCTS.every((p) => realEffective(p).includes('LEDGER_SELF_REFERENCE_MODE') && realEffective(p).includes('LEDGER_SCAN_MODE') && realEffective(p).includes('DOMAIN_WORDS')), LEDGER_WRITER_PRODUCTS.filter((p) => !realEffective(p).includes('LEDGER_SELF_REFERENCE_MODE')).join(','));
@@ -1079,12 +1085,12 @@ check('ledger-params-contract-in-generated-writers', LEDGER_WRITER_PRODUCTS.ever
 check('kilocode-reviewer-edit-write-deny-present',
   ['kilocode/agents/plan-reviewer-sp.md', 'kilocode/agents/pr-reviewer-sp.md'].every((p) =>
     realText(p).includes('permission:\n  edit: deny\n  write: deny\n  read: allow')));
-// golden：12 件产物；三份 AGENTS.md 含铁律锚；zcode/AGENTS.md 承载直连派发参数头与租约三闸（派生载体=AGENTS.md）；
+// golden：32 件产物；四份 AGENTS.md 含铁律锚；zcode/AGENTS.md 承载直连派发参数头与租约三闸（派生载体=AGENTS.md）；
 // kilocode/codebuddy 的 plan-writer-sp.md 承载租约三闸（派生载体=plan-writer-sp.md）；plan-gate 逐字文本
-// 装配进 zcode 两份 agents 文件；pr-gate 逐字文本装配进三平台 pr-reviewer 文件。
+// 装配进 zcode/openchamber 两份 agents 文件；pr-gate 逐字文本装配进四平台 pr-reviewer 文件。
 check('build-real-spec-agents-md-golden',
-  REAL_PRODUCTS.length === 24
-  && ['kilocode', 'codebuddy', 'zcode'].every((p) => realEffective(p + '/AGENTS.md').includes('未见红严禁开工'))
+  REAL_PRODUCTS.length === 32
+  && ['kilocode', 'codebuddy', 'zcode', 'openchamber'].every((p) => realEffective(p + '/AGENTS.md').includes('未见红严禁开工'))
   && realEffective('zcode/AGENTS.md').includes('直连派发参数头')
   && realEffective('zcode/AGENTS.md').includes('派发去重租约')
   && realEffective('zcode/AGENTS.md').includes('写后立即回读核验首行')
@@ -1092,8 +1098,58 @@ check('build-real-spec-agents-md-golden',
   && ['kilocode', 'codebuddy'].every((p) => realEffective(p + '/agents/plan-writer-sp.md').includes('派发去重租约')
     && realEffective(p + '/agents/plan-writer-sp.md').includes('写后立即回读核验首行')
     && realEffective(p + '/agents/plan-writer-sp.md').includes('严禁复用固定字面量'))
-  && ['zcode/agents/plan-writer-subagent-sp.md', 'zcode/agents/plan-reviewer-subagent-sp.md'].every((p) => realEffective(p).includes('本次审批仅为计划审批——批准后不得直接执行') && realEffective(p).includes('Git 集成需再单独授权。*'))
-  && ['kilocode/agents/pr-reviewer-sp.md', 'codebuddy/agents/pr-reviewer-sp.md', 'zcode/agents/pr-reviewer-subagent-sp.md'].every((p) => realEffective(p).includes('本次审批仅为代码变更审查——审查通过不等于合入授权；合入、提交或推送需用户在审查通过后另行明确授权。')));
+  && ['openchamber/AGENTS.md'].every((p) => ['派发去重租约', '写后立即回读核验首行', '严禁复用固定字面量'].every((tok) => realEffective(p).includes(tok)))
+  && ['zcode/agents/plan-writer-subagent-sp.md', 'zcode/agents/plan-reviewer-subagent-sp.md', 'openchamber/agents/plan-writer-sp.md', 'openchamber/agents/plan-reviewer-subagent-sp.md'].every((p) => realEffective(p).includes('本次审批仅为计划审批——批准后不得直接执行') && realEffective(p).includes('Git 集成需再单独授权。*'))
+  && ['kilocode/agents/pr-reviewer-sp.md', 'codebuddy/agents/pr-reviewer-sp.md', 'zcode/agents/pr-reviewer-subagent-sp.md', 'openchamber/agents/pr-reviewer-subagent-sp.md'].every((p) => realEffective(p).includes('本次审批仅为代码变更审查——审查通过不等于合入授权；合入、提交或推送需用户在审查通过后另行明确授权。')));
+check('openchamber-products-dialect-clean',
+  ['openchamber/AGENTS.md', 'openchamber/agents/plan-writer-sp.md', 'openchamber/agents/plan-reviewer-subagent-sp.md', 'openchamber/agents/pr-reviewer-subagent-sp.md'].every((p) => {
+    const t = realText(p);
+    return !/zcode|ZCode|mcp__plan-governor|\bRead\b|\bGrep\b|\bGlob\b/.test(t);
+  }));
+// openchamber 三件 agents 产物 frontmatter deny 条目在场：子代理派发白名单的结构执法事实。
+// 改前产物无此条目→本断言真红；重生成后转绿（Red-Light Protocol 存证见证据日志）。
+check('openchamber-agents-subagent-deny-entries',
+  ['openchamber/agents/plan-reviewer-subagent-sp.md', 'openchamber/agents/pr-reviewer-subagent-sp.md'].every((p) =>
+    realText(p).includes('  - action: subagent\n    resource: "*"\n    effect: deny'))
+  && realText('openchamber/agents/plan-writer-sp.md').includes('  - action: subagent\n    resource: general\n    effect: deny'));
+check('openchamber-agents-carrier-and-dispatch',
+  realEffective('openchamber/AGENTS.md').includes('orchestrator lease carrier')
+  && realEffective('openchamber/AGENTS.md').includes('subagent'));
+// OpenChamber 安装权威文档：MCP 注册片段须为可解析 JSON、双实例字段齐全，并与 mcp/README.md 的片段同源；
+// 宿主实核语义（配置路径/回写备份/codemode/权限盲区/策略叠加面/双路径回退）须在文档在场。
+{
+  const ocReadme = fsSync.readFileSync(pathSync.join(REPO_ROOT_TOP, 'openchamber', 'README.md'), 'utf8');
+  const mcpReadme = fsSync.readFileSync(pathSync.join(REPO_ROOT_TOP, 'mcp', 'README.md'), 'utf8');
+  const jsonBlocks = (text) => [...text.matchAll(/```json\r?\n([\s\S]*?)\r?\n```/g)].map((m) => m[1]);
+  const ocBlocks = jsonBlocks(ocReadme);
+  const mcpBlocks = jsonBlocks(mcpReadme);
+  const ocSnippet = ocBlocks.length === 1 ? ocBlocks[0] : null;
+  const mcpSnippet = mcpBlocks.find((b) => b.includes('"servers"') && b.includes('"plan-governor-main"')) || null;
+  let parsed;
+  try { parsed = JSON.parse(ocSnippet); } catch { parsed = null; }
+  const parseOk = parsed !== null;
+  const canon = (v) => Array.isArray(v) ? v.map(canon) : (v && typeof v === 'object' ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, canon(v[k])])) : v);
+  const servers = parsed && parsed.mcp && parsed.mcp.servers ? parsed.mcp.servers : {};
+  const inst = (role) => {
+    const s = servers['plan-governor-' + role];
+    return !!s && s.type === 'local' && Array.isArray(s.command) && s.command.length === 2
+      && s.environment && s.environment.MCP_ROLE === role && s.environment.MCP_WRITE_MODE === 'all'
+      && typeof s.environment.MCP_GIT_BASH === 'string' && typeof s.environment.MCP_PWSH === 'string'
+      && s.disabled === false && s.codemode === false
+      && s.timeout && s.timeout.catalog === 600000 && s.timeout.execution === 600000;
+  };
+  check('openchamber-readme-mcp-snippet-executable',
+    parseOk && inst('main') && inst('subagent')
+    && mcpSnippet !== null && JSON.stringify(canon(parsed)) === JSON.stringify(canon(JSON.parse(mcpSnippet))),
+    'parseOk=' + parseOk + ' blocks=' + ocBlocks.length);
+  const tokens = [
+    '~/.config/opencode/opencode.json', '~/.config/opencode/agents/', '~/.config/opencode/skills/',
+    '~/.config/opencode/AGENTS.md', '.openchamber.backup', 'mcp.servers', 'codemode', 'allow-by-default',
+    '灰区恒拒', '审计', 'MCP_GIT_BASH', 'MCP_PWSH', '600000', 'runtime_scope', 'git remote -v',
+  ];
+  const missing = tokens.filter((t) => !ocReadme.includes(t));
+  check('openchamber-readme-host-semantics-covered', missing.length === 0, 'missing=' + missing.join(','));
+}
 // 新鲜度自洽：真实 spec 与磁盘产物逐件一致（build --check 同源判定）。
 check('build-real-spec-freshness-self-consistent', checkFreshness(SPEC_ROOT).length === 0);
 check('coderabbit-guidelines-disabled-removed', !allInvariantIds().includes('coderabbit-guidelines-disabled'));
@@ -1101,7 +1157,7 @@ check('coderabbit-guidelines-disabled-removed', !allInvariantIds().includes('cod
   const realProductTexts = REAL_PRODUCTS.map((p) => ({ path: p.path, text: fsSync.readFileSync(pathSync.join(REPO_ROOT_TOP, ...p.path.split('/')), 'utf8') }));
   const rolePacks = realProductTexts.filter((p) => /runtime-[^/]+-(plan-writer|plan-reviewer|pr-reviewer)-governance\/SKILL\.md$/.test(p.path));
   const stale = rolePacks.filter((p) => p.text.includes('串替换续写') || p.text.includes('增量串替换') || p.text.includes('必须且仅能用受控写双工具'));
-  check('build-incremental-append-wording-uniform', rolePacks.length === 9 && stale.length === 0, 'stale=' + stale.map((s) => s.path).join(','));
+  check('build-incremental-append-wording-uniform', rolePacks.length === 12 && stale.length === 0, 'stale=' + stale.map((s) => s.path).join(','));
 }
 // 租约身份与派发守卫（真红由缺失 token 触发）
 check('zcode-first-second-lease-exemption-in-writer', realEffective('zcode/agents/plan-writer-subagent-sp.md').includes('本链同目标占用或第一段') && realEffective('zcode/agents/plan-writer-subagent-sp.md').includes('其他链仍按租约判重规则拦截') && fsSync.readFileSync(pathSync.join(REPO_ROOT_TOP, 'skills/zcode-plan-first/SKILL.md'), 'utf8').includes('本链同目标占用或第一段'), 'zcode first→second lease occupancy exemption missing');
@@ -1129,31 +1185,36 @@ check('zcode-first-second-lease-exemption-in-writer', realEffective('zcode/agent
 check('execution-lease-carrier-structure-symmetry', ['kilocode/AGENTS.md', 'codebuddy/AGENTS.md', 'zcode/AGENTS.md'].every((p) => realEffective(p).includes('orchestrator lease carrier') && realEffective(p).includes('direct-dispatch header')) && !realEffective('kilocode/AGENTS.md').includes('并调用`plan_exit`'), 'orchestrator lease carrier / platform-dialect direct-dispatch header asymmetry');
 check('zcode-direct-dispatch-header-retained', realEffective('zcode/AGENTS.md').includes('直连派发参数头'), 'ZCode direct-dispatch header must remain');
 check('build-bootstrap-risk-basis-precedence', realEffective('kilocode/AGENTS.md').includes('RISK_BASIS') && realEffective('zcode/AGENTS.md').includes('deriveRiskBasisFromPlan'), 'bootstrap must expose RISK_BASIS precedence and derived-facts consumer');
-check('build-plan-writer-risk-basis-auto-derive', ['kilocode/agents/plan-writer-sp.md', 'codebuddy/agents/plan-writer-sp.md', 'zcode/agents/plan-writer-subagent-sp.md'].every((p) => realEffective(p).includes('deriveRiskBasisFromPlan') && realEffective(p).includes('single→cumulative')), 'plan-writer must carry auto-derive and mode-upgrade contract');
-check('build-reviewer-risk-basis-recheck', ['kilocode/agents/pr-reviewer-sp.md', 'codebuddy/agents/pr-reviewer-sp.md', 'zcode/agents/pr-reviewer-subagent-sp.md'].every((p) => realEffective(p).includes('RISK_TIER_MISMATCH') && realEffective(p).includes('deriveRiskBasisFromPlan')), 'reviewer must recheck derived risk basis');
+check('build-plan-writer-risk-basis-auto-derive', ['kilocode/agents/plan-writer-sp.md', 'codebuddy/agents/plan-writer-sp.md', 'zcode/agents/plan-writer-subagent-sp.md', 'openchamber/agents/plan-writer-sp.md'].every((p) => realEffective(p).includes('deriveRiskBasisFromPlan') && realEffective(p).includes('single→cumulative')), 'plan-writer must carry auto-derive and mode-upgrade contract');
+check('build-reviewer-risk-basis-recheck', ['kilocode/agents/pr-reviewer-sp.md', 'codebuddy/agents/pr-reviewer-sp.md', 'zcode/agents/pr-reviewer-subagent-sp.md', 'openchamber/agents/pr-reviewer-subagent-sp.md'].every((p) => realEffective(p).includes('RISK_TIER_MISMATCH') && realEffective(p).includes('deriveRiskBasisFromPlan')), 'reviewer must recheck derived risk basis');
 // —— PR 第二轮报告路径 + 派发串（红夹具：真实生成产物须含 -r2-pr-review.md）——
 {
-  const prR2Products = ['kilocode/agents/pr-reviewer-sp.md', 'codebuddy/agents/pr-reviewer-sp.md', 'zcode/agents/pr-reviewer-subagent-sp.md',
-    'kilocode/agents/plan-writer-sp.md', 'codebuddy/agents/plan-writer-sp.md', 'zcode/agents/plan-writer-subagent-sp.md'];
+  const prR2Products = ['kilocode/agents/pr-reviewer-sp.md', 'codebuddy/agents/pr-reviewer-sp.md', 'zcode/agents/pr-reviewer-subagent-sp.md', 'openchamber/agents/pr-reviewer-subagent-sp.md',
+    'kilocode/agents/plan-writer-sp.md', 'codebuddy/agents/plan-writer-sp.md', 'zcode/agents/plan-writer-subagent-sp.md', 'openchamber/agents/plan-writer-sp.md'];
   check('pr-r2-path-in-generated-products', prR2Products.every((p) => realEffective(p).includes('-r2-pr-review.md')), prR2Products.filter((p) => !realEffective(p).includes('-r2-pr-review.md')).join(','));
-  check('pr-r2-dispatch-path-literal-in-writers', ['kilocode/agents/plan-writer-sp.md', 'codebuddy/agents/plan-writer-sp.md', 'zcode/agents/plan-writer-subagent-sp.md'].every((p) => {
+  check('pr-r2-dispatch-path-literal-in-writers', ['kilocode/agents/plan-writer-sp.md', 'codebuddy/agents/plan-writer-sp.md', 'zcode/agents/plan-writer-subagent-sp.md', 'openchamber/agents/plan-writer-sp.md'].every((p) => {
     const t = realEffective(p); return t.includes('报告路径：') && t.includes('.kilo/plans/pr-review/') && t.includes('-r2-pr-review.md');
   }), 'writers missing dispatch r2 literal');
   // 「计划评审」的 diff 前提已改为改动面，PR Reviewer 的真实 git-diff 核验句必须保留。
-  //   此断言钉死三端 pr-reviewer 产物仍含 `git diff`/`git diff --cached`/`git status --short -uall` 取证，防误删。
-  check('pr-reviewer-gitdiff-clause-preserved', ['kilocode/agents/pr-reviewer-sp.md', 'codebuddy/agents/pr-reviewer-sp.md', 'zcode/agents/pr-reviewer-subagent-sp.md'].every((p) => {
+  //   此断言钉死四端 pr-reviewer 产物仍含 `git diff`/`git diff --cached`/`git status --short -uall` 取证，防误删。
+  check('pr-reviewer-gitdiff-clause-preserved', ['kilocode/agents/pr-reviewer-sp.md', 'codebuddy/agents/pr-reviewer-sp.md', 'zcode/agents/pr-reviewer-subagent-sp.md', 'openchamber/agents/pr-reviewer-subagent-sp.md'].every((p) => {
     const t = realEffective(p); return t.includes('git diff --cached') && t.includes('git status --short -uall') && t.includes('git diff');
   }), 'pr-reviewer lost real git-diff evidence clause');
+  // openchamber 三份 sp 产物必须携带 execute deny（frontmatter 封死 Code Mode 面），防回归。
+  check('openchamber-sp-execute-deny', ['openchamber/agents/plan-writer-sp.md', 'openchamber/agents/plan-reviewer-subagent-sp.md', 'openchamber/agents/pr-reviewer-subagent-sp.md'].every((p) => {
+    const t = realText(p); return t.includes('action: execute') && t.includes('effect: deny');
+  }), 'openchamber sp agent missing execute deny');
 }
-// runtime 双产物：24 件、入口恰一条 marker、bootstrap 预算、三平台加载器与 effective bundle。
+// runtime 双产物：32 件、入口恰一条 marker、bootstrap 预算、四平台加载器与 effective bundle。
 {
-  const ENTRY_PATHS = ['kilocode/AGENTS.md', 'codebuddy/AGENTS.md', 'zcode/AGENTS.md',
+  const ENTRY_PATHS = ['kilocode/AGENTS.md', 'codebuddy/AGENTS.md', 'zcode/AGENTS.md', 'openchamber/AGENTS.md',
     'kilocode/agents/plan-writer-sp.md', 'kilocode/agents/plan-reviewer-sp.md', 'kilocode/agents/pr-reviewer-sp.md',
     'codebuddy/agents/plan-writer-sp.md', 'codebuddy/agents/plan-reviewer-sp.md', 'codebuddy/agents/pr-reviewer-sp.md',
-    'zcode/agents/plan-writer-subagent-sp.md', 'zcode/agents/plan-reviewer-subagent-sp.md', 'zcode/agents/pr-reviewer-subagent-sp.md'];
-  const PACK_PATHS = ['kilocode', 'codebuddy', 'zcode'].flatMap((p) => ['execution', 'plan-writer', 'plan-reviewer', 'pr-reviewer'].map((r) => `skills/runtime-${p}-${r}-governance/SKILL.md`));
+    'zcode/agents/plan-writer-subagent-sp.md', 'zcode/agents/plan-reviewer-subagent-sp.md', 'zcode/agents/pr-reviewer-subagent-sp.md',
+    'openchamber/agents/plan-writer-sp.md', 'openchamber/agents/plan-reviewer-subagent-sp.md', 'openchamber/agents/pr-reviewer-subagent-sp.md'];
+  const PACK_PATHS = ['kilocode', 'codebuddy', 'zcode', 'openchamber'].flatMap((p) => ['execution', 'plan-writer', 'plan-reviewer', 'pr-reviewer'].map((r) => `skills/runtime-${p}-${r}-governance/SKILL.md`));
   const allPaths = REAL_PRODUCTS.map((p) => p.path);
-  check('runtime-products-twenty-four', REAL_PRODUCTS.length === 24
+  check('runtime-products-thirty-two', REAL_PRODUCTS.length === 32
     && ENTRY_PATHS.every((p) => allPaths.includes(p)) && PACK_PATHS.every((p) => allPaths.includes(p)),
   `actual=${REAL_PRODUCTS.length}`);
   check('runtime-entry-markers-single', ENTRY_PATHS.every((p) => (realText(p).match(/^RUNTIME_PROFILE=/gm) || []).length === 1
@@ -1164,9 +1225,9 @@ check('build-reviewer-risk-basis-recheck', ['kilocode/agents/pr-reviewer-sp.md',
     const profile = t.match(/^RUNTIME_PROFILE=(\S+)$/m)[1];
     return invariants.nonWhitespaceCodePoints(invariants.stripFrontmatterAndMark(t)) <= schema.runtimeProfiles[profile].bootstrapMaxNonWhitespace;
   }));
-  check('runtime-platform-loaders', ['kilocode', 'codebuddy', 'zcode'].every((p) => {
+  check('runtime-platform-loaders', ['kilocode', 'codebuddy', 'zcode', 'openchamber'].every((p) => {
     const t = realText(p + '/AGENTS.md');
-    return p === 'kilocode' ? t.includes('调用 skill') : p === 'codebuddy' ? t.includes('调用 use_skill') : t.includes('使用 Read');
+    return p === 'kilocode' ? t.includes('调用 skill') : p === 'codebuddy' ? t.includes('调用 use_skill') : p === 'openchamber' ? t.includes('~/.config/opencode/skills') : t.includes('使用 Read');
   }));
   check('runtime-pack-frontmatter-and-content', PACK_PATHS.every((p) => {
     const t = realText(p);
@@ -1315,6 +1376,56 @@ check('build-manifest-missing-fail-loud',
       return r.specError !== null && r.specError.includes('manifest-missing-fail-loud') && r.payload.length === 0;
     } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
   })());
+// 角色覆盖与未知平台 fail-loud 正反用例（loadSpec 磁盘加载路径）。
+{
+  const mkRoleFixture = (mutate) => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'inv-role-coverage-'));
+    fs.mkdirSync(path.join(tmp, 'spec', 'blocks'), { recursive: true });
+    fs.writeFileSync(path.join(tmp, 'spec', 'blocks', 'a.md'), '---\nid: a\n---\n\n正文');
+    fs.copyFileSync(path.join(SPEC_ROOT, 'spec', 'governance-schema.json'), path.join(tmp, 'spec', 'governance-schema.json'));
+    const roles = ['execution', 'plan-writer', 'plan-reviewer', 'pr-reviewer'];
+    for (const p of ['kilocode', 'codebuddy', 'zcode', 'openchamber']) {
+      const files = roles.map((r) => ({ output: r === 'execution' ? 'AGENTS.md' : 'agents/' + r + '.md', runtimeProfile: r, blocks: ['a'], slots: {} }));
+      const mutated = mutate(p, files);
+      fs.mkdirSync(path.join(tmp, 'spec', 'platform', p), { recursive: true });
+      fs.writeFileSync(path.join(tmp, 'spec', 'platform', p, 'manifest.json'), JSON.stringify({ files: mutated || files }));
+    }
+    return tmp;
+  };
+  check('build-manifest-role-coverage-fail-loud', (() => {
+    const tmp = mkRoleFixture((p, files) => (p === 'openchamber' ? files.filter((f) => f.runtimeProfile !== 'pr-reviewer') : null));
+    try {
+      let msg = null;
+      try { buildNs.loadSpec(tmp); } catch (e) { msg = String((e && e.message) || e); }
+      return msg !== null && msg.includes('manifest-role-coverage') && msg.includes('openchamber') && msg.includes('pr-reviewer');
+    } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
+  })());
+  check('build-manifest-role-coverage-positive', (() => {
+    const tmp = mkRoleFixture(() => null);
+    try {
+      const { profiles } = buildNs.loadSpec(tmp);
+      return ['kilocode', 'codebuddy', 'zcode', 'openchamber'].every((p) => Array.isArray(profiles[p].files) && profiles[p].files.length === 4);
+    } catch { return false; } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
+  })());
+  check('build-loadspec-unknown-platform-manifest-rejected-with-valid-base', (() => {
+    const tmp = mkRoleFixture(() => null);
+    try {
+      fs.mkdirSync(path.join(tmp, 'spec', 'platform', 'foo'), { recursive: true });
+      fs.writeFileSync(path.join(tmp, 'spec', 'platform', 'foo', 'manifest.json'), '{}');
+      let msg = null;
+      try { buildNs.loadSpec(tmp); } catch (e) { msg = String((e && e.message) || e); }
+      return msg !== null && msg.includes('loadSpec:') && msg.includes('spec/platform/foo/manifest.json');
+    } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
+  })());
+  check('build-loadspec-unknown-platform-dir-without-manifest-ignored', (() => {
+    const tmp = mkRoleFixture(() => null);
+    try {
+      fs.mkdirSync(path.join(tmp, 'spec', 'platform', 'foo'), { recursive: true });
+      const { profiles } = buildNs.loadSpec(tmp);
+      return Object.keys(profiles).sort().join(',') === 'codebuddy,kilocode,openchamber,zcode';
+    } catch { return false; } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
+  })());
+}
 // —— 报错保真 / 吞锚判定域收窄 / 预载等价 / FM 键序归一 / id 分裂 / 文档格式故障闸 ——
 check('build-slot-residue-error-preserves-key', (() => {
   try {
@@ -1520,21 +1631,21 @@ check('md-lint-four-functions-absent', typeof invariants.trailingSpaceFailures !
   && typeof invariants.consecutiveBlankFailures !== 'function'
   && typeof invariants.atxHeadingSpaceFailures !== 'function'
   && typeof invariants.listMarkerConsistentFailures !== 'function');
-// 真实 12 文件集 golden：期望区间按实测基准
-// （files=12 / anchorSet=374 / frontmatter=60 / sections=64 / fences=5 / unanchored=35 / 总 538）
+// 真实文件集 golden：期望区间按实测基准
+// （files=32 / anchorSet=1023 / frontmatter=76 / sections=162 / fences=0 / unanchored=12 / 总 1273）
 // 外扩良性漂移带宽核定；接线断裂（面数错乱/文件数错）即越界红。
 // 注：anchorSet/总带上界系审查方法论补强计划（10 条 partial-domain CLAUSES）执行期重标定，
 // 先例 8c6edc9（上次加 CLAUSES 同步重标定本带）。
-check('inv-real-12-file-golden',
+check('inv-real-files-golden',
   (() => {
     const files = [...inventoryNs.collectPlatformFiles(SPEC_ROOT), ...REAL_PRODUCTS.filter((p) => p.path.startsWith('skills/'))];
     const r = inventory(files);
     const inRange = (x, lo, hi) => x >= lo && x <= hi;
     const total = r.anchorSet.diffs.length + r.frontmatter.diffs.length + r.sections.diffs.length + r.fences.diffs.length + r.unanchored.diffs.length;
-    const result = files.length === 24
-      && inRange(r.anchorSet.diffs.length, 600, 900) && inRange(r.frontmatter.diffs.length, 40, 80)
-      && inRange(r.sections.diffs.length, 80, 130) && inRange(r.fences.diffs.length, 0, 15)
-      && inRange(r.unanchored.diffs.length, 0, 30) && inRange(total, 800, 1100);
+    const result = files.length === 32
+      && inRange(r.anchorSet.diffs.length, 900, 1200) && inRange(r.frontmatter.diffs.length, 40, 100)
+      && inRange(r.sections.diffs.length, 120, 210) && inRange(r.fences.diffs.length, 0, 15)
+      && inRange(r.unanchored.diffs.length, 0, 30) && inRange(total, 1100, 1500);
     return { result, detail: `files=${files.length} anchor=${r.anchorSet.diffs.length} fm=${r.frontmatter.diffs.length} sections=${r.sections.diffs.length} fences=${r.fences.diffs.length} unanchored=${r.unanchored.diffs.length} total=${total}` };
   })().result,
   (() => {
@@ -1542,7 +1653,7 @@ check('inv-real-12-file-golden',
     const r = inventory(files);
     return `files=${files.length} anchor=${r.anchorSet.diffs.length} fm=${r.frontmatter.diffs.length} sections=${r.sections.diffs.length} fences=${r.fences.diffs.length} unanchored=${r.unanchored.diffs.length}`;
   })());
-// CLI 写链 tmpdir 化：真实 12 文件读入 + renderMarkdown + 双报告写盘全链，写面落 tmpdir（只读铁律
+// CLI 写链 tmpdir 化：真实 16 文件读入 + renderMarkdown + 双报告写盘全链，写面落 tmpdir（只读铁律
 // 安全）；带段 base（seg/inv-seg）锁定输出父目录递归建目录契约（端到端可写，无 ENOENT）。
 check('inv-cli-write-chain-tmpdir',
   (() => {
@@ -1551,7 +1662,7 @@ check('inv-cli-write-chain-tmpdir',
     try {
       const r = inventoryNs.runInventory(SPEC_ROOT, tmp, 'inv-golden');
       inventoryNs.runInventory(SPEC_ROOT, tmp, 'seg/inv-seg');
-      return r.result.files.length === 12 && typeof r.total === 'number'
+      return r.result.files.length === 16 && typeof r.total === 'number'
         && fs.existsSync(path.join(tmp, 'inv-golden.json')) && fs.existsSync(path.join(tmp, 'inv-golden-report.md'))
         && fs.existsSync(path.join(tmp, 'seg', 'inv-seg.json')) && fs.existsSync(path.join(tmp, 'seg', 'inv-seg-report.md'));
     } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
@@ -1783,7 +1894,7 @@ check('build-write-large-text-complete', (() => {
   } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
 })());
 // inventory CLI 拒绝出口不再只测 helper——真实 CLI 子进程（cwd=隔离根）验证退出码 2 + 失败文案 + 盘外零报告；
-//   正例验证普通/缺失目录预检放行（CLI 正常出 0，输出 PLATFORM-INVENTORY files=3）。
+//   正例验证普通/缺失目录预检放行（CLI 正常出 0，输出 PLATFORM-INVENTORY files=4）。
 checkLink('inventory-cli-reject-exit-2-no-outside-write', () => {
   const cli = path.join(SPEC_ROOT, 'checks', 'platform-inventory.mjs');
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'inv-cli-atk-'));
@@ -1799,20 +1910,20 @@ checkLink('inventory-cli-reject-exit-2-no-outside-write', () => {
 });
 check('inventory-cli-normal-missing-dir-not-rejected', (() => {
   const cli = path.join(SPEC_ROOT, 'checks', 'platform-inventory.mjs');
-  const mkPlat = (r) => { for (const q of ['kilocode', 'codebuddy', 'zcode']) { fs.mkdirSync(path.join(r, q)); fs.writeFileSync(path.join(r, q, 'AGENTS.md'), '---\nname: x\n---\n\nbody\n'); } };
+  const mkPlat = (r) => { for (const q of ['kilocode', 'codebuddy', 'zcode', 'openchamber']) { fs.mkdirSync(path.join(r, q)); fs.writeFileSync(path.join(r, q, 'AGENTS.md'), '---\nname: x\n---\n\nbody\n'); } };
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'inv-cli-ok-'));
   try {
     mkPlat(tmp);
     fs.mkdirSync(path.join(tmp, '.kilo'));
     const r1 = spawnSync(process.execPath, [cli], { cwd: tmp, encoding: 'utf8' });
     const out1 = String(r1.stdout || '') + String(r1.stderr || '');
-    if (r1.status !== 0 || !out1.includes('PLATFORM-INVENTORY files=3') || out1.includes('含既有符号链接')) return false;
+    if (r1.status !== 0 || !out1.includes('PLATFORM-INVENTORY files=4') || out1.includes('含既有符号链接')) return false;
     const tmp2 = fs.mkdtempSync(path.join(os.tmpdir(), 'inv-cli-ok2-'));
     try {
       mkPlat(tmp2);
       const r2 = spawnSync(process.execPath, [cli], { cwd: tmp2, encoding: 'utf8' });
       const out2 = String(r2.stdout || '') + String(r2.stderr || '');
-      if (r2.status !== 0 || !out2.includes('PLATFORM-INVENTORY files=3') || out2.includes('含既有符号链接')) return false;
+      if (r2.status !== 0 || !out2.includes('PLATFORM-INVENTORY files=4') || out2.includes('含既有符号链接')) return false;
       return fs.existsSync(path.join(tmp2, '.kilo', 'plans'));
     } finally { fs.rmSync(tmp2, { recursive: true, force: true }); }
   } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
@@ -1828,7 +1939,7 @@ check('selftest-inv-shared-atomic-writer-wired', (() => {
   //   记录的路径与父进程期望永不相等，行为正确的实现也误败。realpath 归一后两侧统一规范路径。
   const tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'inv-wired-')));
   try {
-    for (const q of ['kilocode', 'codebuddy', 'zcode']) {
+    for (const q of ['kilocode', 'codebuddy', 'zcode', 'openchamber']) {
       fs.mkdirSync(path.join(tmp, q));
       fs.writeFileSync(path.join(tmp, q, 'AGENTS.md'), '---\nname: x\n---\n\nbody\n');
     }
@@ -2145,22 +2256,22 @@ check('git-write-confirm-clause-clean-not-flagged', !!gwcClause && !has([{ path:
 check('git-write-confirm-clause-boundary',
   has([{ path: 'codebuddy/AGENTS.md', text: '无二次确认条款' }], 'clause-git-write-confirm-execution', 'codebuddy/AGENTS.md')
   && !has([{ path: 'codebuddy/AGENTS.md', text: '正文首句 ' + gwcText + ' 正文尾句' }], 'clause-git-write-confirm-execution', 'codebuddy/AGENTS.md'));
-// C-scope：六 carrier 全部被 expect 覆盖（三端 AGENTS.md + 三端 plan-writer 代理），脱钩即红；
+// C-scope：八 carrier 全部被 expect 覆盖（四端 AGENTS.md + 四端 plan-writer 代理），脱钩即红；
 //   同时对不在 expect 内的 reviewer/pr 代理做反例，防 expect 放宽导致范围逃逸。
 const GWC_CARRIERS = [
-  'codebuddy/AGENTS.md', 'kilocode/AGENTS.md', 'zcode/AGENTS.md',
-  'codebuddy/agents/plan-writer-sp.md', 'kilocode/agents/plan-writer-sp.md', 'zcode/agents/plan-writer-subagent-sp.md',
+  'codebuddy/AGENTS.md', 'kilocode/AGENTS.md', 'zcode/AGENTS.md', 'openchamber/AGENTS.md',
+  'codebuddy/agents/plan-writer-sp.md', 'kilocode/agents/plan-writer-sp.md', 'zcode/agents/plan-writer-subagent-sp.md', 'openchamber/agents/plan-writer-sp.md',
 ];
-check('git-write-confirm-clause-six-carriers',
+check('git-write-confirm-clause-eight-carriers',
   gwcClause && GWC_CARRIERS.every((p) => gwcClause.expect.some((re) => re.test(p)))
   && !gwcClause.expect.some((re) => re.test('codebuddy/agents/pr-reviewer-sp.md'))
   && !gwcClause.expect.some((re) => re.test('zcode/agents/plan-reviewer-subagent-sp.md')));
-// C-scope-detected：六 carrier 各自缺锚时 runAll 都判红于该 id（逐端独立接线验证）。
+// C-scope-detected：八 carrier 各自缺锚时 runAll 都判红于该 id（逐端独立接线验证）。
 check('git-write-confirm-clause-all-carriers-detected',
   GWC_CARRIERS.every((p) => has([{ path: p, text: '无二次确认条款' }], 'clause-git-write-confirm-execution', p)));
-// SC-C 的十二产物语义覆盖独立于六载体 clause；reviewer 只说明主执行者的门，不获写授权。
+// SC-C 的三十二产物语义覆盖独立于八载体 clause；reviewer 只说明主执行者的门，不获写授权。
 const gwcMissingProducts = REAL_PRODUCTS.filter((p) => !realEffective(p.path).includes('二次确认')).map((p) => p.path);
-check('git-write-confirm-twelve-products-covered', REAL_PRODUCTS.length === 24 && gwcMissingProducts.length === 0,
+check('git-write-confirm-thirty-two-products-covered', REAL_PRODUCTS.length === 32 && gwcMissingProducts.length === 0,
   gwcMissingProducts.join(', '));
 // （不该触发域·正典契约落 spec 源）：锚库须显式枚举「不覆盖工作区形态不纳入重查域」——
 //   纯切引用 checkout/switch（无未提交内容被覆盖）与仅 restore --staged（只回退索引），防重查域误报卡正常切换。
@@ -2179,11 +2290,13 @@ check('runtime-three-tool-routing-red', has([
   { path: 'skills/runtime-kilocode-execution-governance/SKILL.md', text: '# empty' },
   { path: 'skills/runtime-codebuddy-execution-governance/SKILL.md', text: '# empty' },
   { path: 'skills/runtime-zcode-execution-governance/SKILL.md', text: '# empty' },
+  { path: 'skills/runtime-openchamber-execution-governance/SKILL.md', text: '# empty' },
 ], 'runtime-three-tool-routing-declared', 'skills/runtime-kilocode-execution-governance/SKILL.md'));
 check('runtime-three-tool-routing-green', !has([
   { path: 'skills/runtime-kilocode-execution-governance/SKILL.md', text: 'exec_guarded_command verify_commit_closure exec_sandboxed_command' },
   { path: 'skills/runtime-codebuddy-execution-governance/SKILL.md', text: 'exec_guarded_command verify_commit_closure exec_sandboxed_command' },
   { path: 'skills/runtime-zcode-execution-governance/SKILL.md', text: 'exec_guarded_command verify_commit_closure exec_sandboxed_command' },
+  { path: 'skills/runtime-openchamber-execution-governance/SKILL.md', text: 'exec_guarded_command verify_commit_closure exec_sandboxed_command' },
 ], 'runtime-three-tool-routing-declared'));
 
 // —— 族4 cap 漂移：只抓「cap 高于实测+512+tolerance」（取整抬高），余量收紧不报 ——

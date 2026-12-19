@@ -2,7 +2,7 @@
   "name": "skill-toolkit",
   "version": "1.0.0",
   "private": true,
-  "description": "跨工具 agent/skill 规程集与 MCP 受控终端（适配 Kilo Code / ZCode / CodeBuddy 三端；运行时零依赖，开发态 lint 工具链为 devDependencies，不投影交付物）。",
+  "description": "跨工具 agent/skill 规程集与 MCP 受控终端（适配 Kilo Code / ZCode / CodeBuddy / OpenChamber 四端；运行时零依赖，开发态 lint 工具链为 devDependencies，不投影交付物）。",
   "scripts": {
     "test": "npm test --prefix checks && npm test --prefix mcp",
     "test:final-gate": "npm test --prefix checks && npm test --prefix mcp && node checks/build-agents.mjs --check",

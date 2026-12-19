@@ -15,20 +15,29 @@ function check(name, ok, detail) {
 }
 const src = fs.readFileSync(path.join(root, '.github', 'scripts', 'install-toolkit.ps1'), 'utf8');
 
-// 0) 头部警告：脚本一次运行会装三个客户端（防「只想装一个也会装三个」的误用）
-check('installer-three-clients-warning',
-  /同时安装三个客户端/.test(src) && /即使你只想装其中一个/.test(src));
+// 0) 头部警告：脚本一次运行会装四个客户端（防「只想装一个也会装四个」的误用）
+check('installer-four-clients-warning',
+  /同时安装四个客户端/.test(src) && /即使你只想装其中一个/.test(src));
 
 // 1) 白名单复制函数在场（整目录复制路径退役的分装载体）
 check('installer-whitelist-copy-function-present', /function\s+Copy-WhitelistedSkill\b/.test(src));
 
-// 2) 三平台 runtime pack 清单逐字在场（目录名对齐 build-agents resolveRuntimePackPath 产物形态）
+// 2) 四平台 runtime pack 清单逐字在场（目录名对齐 build-agents resolveRuntimePackPath 产物形态）
 check('installer-runtime-pack-manifest-kilocode',
   /runtime-kilocode-(execution|plan-writer|plan-reviewer|pr-reviewer)-governance/.test(src));
 check('installer-runtime-pack-manifest-zcode',
   /runtime-zcode-(execution|plan-writer|plan-reviewer|pr-reviewer)-governance/.test(src));
 check('installer-runtime-pack-manifest-codebuddy',
   /runtime-codebuddy-(execution|plan-writer|plan-reviewer|pr-reviewer)-governance/.test(src));
+check('installer-runtime-pack-manifest-openchamber',
+  /runtime-openchamber-(execution|plan-writer|plan-reviewer|pr-reviewer)-governance/.test(src));
+
+// 2b) OpenChamber 客户端接入（四端分装：源 openchamber、目标 .config\opencode）
+check('installer-openchamber-client-wired',
+  /OpenChamberAgents\s*=\s*Join-Path \$repoRoot 'openchamber\\agents'/.test(src)
+  && /OpenChamberAgentsFile\s*=\s*Join-Path \$repoRoot 'openchamber\\AGENTS\.md'/.test(src)
+  && /OpenChamberRoot\s*=\s*Join-Path \$targetRoot '\.config\\opencode'/.test(src)
+  && /Name = 'OpenChamber'/.test(src));
 
 // 3) review-triage-archaeology 在清单（修前缺席＝本断言红）
 check('installer-expected-skills-includes-review-triage',
@@ -52,6 +61,11 @@ check('installer-exclude-switch-retired', !/ExcludeZcodePlanFirst/.test(src));
 
 // 7) zcode-plan-first 仅 ZCode 目标（IncludeZcodePlanFirst 分支断言在场）
 check('installer-zcode-plan-first-conditional', /IncludeZcodePlanFirst/.test(src));
+
+// 8) MCP 运行时部署契约：-McpTargetDir 参数化部署位＋双文件清单＋复制哈希对账（fail-loud）
+check('installer-mcp-target-param-present', /\$McpTargetDir/.test(src));
+check('installer-mcp-two-file-manifest', /'plan-governor\.js'[\s\S]{0,80}'ledger-scan-core\.cjs'/.test(src));
+check('installer-mcp-deploy-hash-verified', /Copied MCP runtime content differs from source/.test(src));
 
 console.log(failures === 0 ? 'INSTALL-TOOLKIT-SELFTEST ALL OK' : 'INSTALL-TOOLKIT-SELFTEST FAILURES=' + failures);
 process.exit(failures === 0 ? 0 : 1);

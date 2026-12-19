@@ -64,6 +64,7 @@ reviews:
     - "!codebuddy/**"
     - "!kilocode/**"
     - "!zcode/**"
+    - "!openchamber/**"
     - "!skills/runtime-*/**"
 
   # 4. 只保留按痛点追加的审查导语；少评论、高信噪比由 reviews.profile: quiet 控制。

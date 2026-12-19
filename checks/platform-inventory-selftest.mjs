@@ -29,9 +29,9 @@ function checkLink(name, fn) {
   check(name, r === true);
 }
 
-// 最小三平台夹具：CLI 与 runInventory 均只消费 AGENTS.md（agents/ 可选），每端一份。
+// 最小四平台夹具：CLI 与 runInventory 均只消费 AGENTS.md（agents/ 可选），每端一份。
 function mkPlat(r) {
-  for (const q of ['kilocode', 'codebuddy', 'zcode']) {
+  for (const q of ['kilocode', 'codebuddy', 'zcode', 'openchamber']) {
     fs.mkdirSync(path.join(r, q));
     fs.writeFileSync(path.join(r, q, 'AGENTS.md'), '---\nname: x\n---\n\nbody\n');
   }
@@ -76,7 +76,7 @@ function mkPlat(r) {
 function mkPlatWithAgents(r, withAgents) {
   mkPlat(r);
   if (withAgents) {
-    for (const q of ['kilocode', 'codebuddy', 'zcode']) {
+    for (const q of ['kilocode', 'codebuddy', 'zcode', 'openchamber']) {
       fs.mkdirSync(path.join(r, q, 'agents'));
       fs.writeFileSync(path.join(r, q, 'agents', 'x.md'), 'body\n');
     }
@@ -212,7 +212,7 @@ checkLink('inv-collect-agents-file-symlink-reject', () => {
       const r3 = spawnSync(process.execPath, [cli, '--out', '20261011-inv'], { cwd: tmp2, encoding: 'utf8' });
       const out3 = String(r3.stdout || '');
       check('inv-out-valid-value-accepted',
-        r3.status === 0 && out3.includes('PLATFORM-INVENTORY files=3')
+        r3.status === 0 && out3.includes('PLATFORM-INVENTORY files=4')
           && fs.existsSync(path.join(tmp2, '.kilo', 'plans', '20261011-inv.json')),
         'status=' + r3.status);
     } finally { fs.rmSync(tmp2, { recursive: true, force: true }); }
@@ -286,7 +286,7 @@ checkLink('inv-collect-agents-file-symlink-reject', () => {
       const rEqOk = spawnSync(process.execPath, [cli, '--out=20261011-eq'], { cwd: tmpEq, encoding: 'utf8' });
       const outEqOk = String(rEqOk.stdout || '');
       check('inv-out-equals-valid-accepted',
-        rEqOk.status === 0 && outEqOk.includes('PLATFORM-INVENTORY files=3')
+        rEqOk.status === 0 && outEqOk.includes('PLATFORM-INVENTORY files=4')
           && fs.existsSync(path.join(tmpEq, '.kilo', 'plans', '20261011-eq.json')),
         'status=' + rEqOk.status);
     } finally { fs.rmSync(tmpEq, { recursive: true, force: true }); }

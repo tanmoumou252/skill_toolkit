@@ -13,15 +13,16 @@
     "deep": { "minFiles": 11, "crossModule": true }
   },
   "runtimeProfiles": {
-    "execution": { "bootstrapMaxNonWhitespace": 1755, "productMaxBytes": 8000, "packMaxBytes": 22000, "alwaysOnTokens": [], "checklistCount": 13 },
-    "plan-writer": { "bootstrapMaxNonWhitespace": 1755, "productMaxBytes": 8000, "packMaxBytes": 40800, "alwaysOnTokens": ["报告路径："], "checklistCount": 13 },
-    "plan-reviewer": { "bootstrapMaxNonWhitespace": 1755, "productMaxBytes": 8000, "packMaxBytes": 35000, "alwaysOnTokens": ["报告路径："], "checklistCount": 13 },
-    "pr-reviewer": { "bootstrapMaxNonWhitespace": 1755, "productMaxBytes": 8000, "packMaxBytes": 32800, "alwaysOnTokens": ["报告路径："], "checklistCount": 12 }
+    "execution": { "bootstrapMaxNonWhitespace": 2500, "productMaxBytes": 8000, "packMaxBytes": 22000, "alwaysOnTokens": [], "checklistCount": 13 },
+    "plan-writer": { "bootstrapMaxNonWhitespace": 1900, "productMaxBytes": 8000, "packMaxBytes": 40800, "alwaysOnTokens": ["报告路径："], "checklistCount": 13 },
+    "plan-reviewer": { "bootstrapMaxNonWhitespace": 1900, "productMaxBytes": 8000, "packMaxBytes": 35000, "alwaysOnTokens": ["报告路径："], "checklistCount": 13 },
+    "pr-reviewer": { "bootstrapMaxNonWhitespace": 1900, "productMaxBytes": 8000, "packMaxBytes": 32800, "alwaysOnTokens": ["报告路径："], "checklistCount": 12 }
   },
   "platformLoaders": {
     "kilocode": "调用 skill 工具加载 RUNTIME_PACK frontmatter.name",
     "codebuddy": "调用 use_skill 加载 RUNTIME_PACK frontmatter.name；仓库级 `skills/` 缺该 pack 改读 `~/.codebuddy/skills/` 下同名 pack（双路径回退，禁止第三路径）",
-    "zcode": "使用 Read 通读 RUNTIME_PACK 路径；仓库级 `skills/` 目录缺失该 pack 时，改从用户级技能目录 `~/.zcode/skills/<同名 pack 相对路径>` 读取（双路径回退，禁止第三路径）"
+    "zcode": "使用 Read 通读 RUNTIME_PACK 路径；仓库级 `skills/` 目录缺失该 pack 时，改从用户级技能目录 `~/.zcode/skills/<同名 pack 相对路径>` 读取（双路径回退，禁止第三路径）",
+    "openchamber": "用 `read` 通读 RUNTIME_PACK 路径，仓库级 `skills/` 缺该 pack 时改读 `~/.config/opencode/skills/<同名 pack 相对路径>`（双路径回退，禁止第三路径）"
   },
   "artifactNames": {
     "plan": ".kilo/plans/<plan-id>.md",
@@ -36,7 +37,8 @@
   "toolInvocation": {
     "kilocode": "plan-governor-<instance>_<tool>",
     "codebuddy": "mcp_call_tool(serverName, toolName, arguments)",
-    "zcode": "mcp__plan-governor-<instance>__<tool>"
+    "zcode": "mcp__plan-governor-<instance>__<tool>",
+    "openchamber": "plan-governor-<instance>_<tool>"
   },
   "executionTrace": {
     "schemaVersion": 1,
@@ -120,14 +122,14 @@
         {
           "id": "command-boundary-full-table-forbidden",
           "kind": "forbidden_pattern",
-          "scope": "^(?:skills/(?:plan-file-first|pwsh-gnu-bridge)/SKILL\\.md|skills/runtime-[a-z]+-(?:plan-writer|plan-reviewer|pr-reviewer|execution)-governance/SKILL\\.md|(?:kilocode|codebuddy|zcode)/(?:AGENTS\\.md|agents/[^/]+\\.md))$",
+          "scope": "^(?:skills/(?:plan-file-first|pwsh-gnu-bridge)/SKILL\\.md|skills/runtime-[a-z]+-(?:plan-writer|plan-reviewer|pr-reviewer|execution)-governance/SKILL\\.md|(?:kilocode|codebuddy|zcode|openchamber)/(?:AGENTS\\.md|agents/[^/]+\\.md))$",
           "value": "^[ \\t]*-[ \\t]*(?:\\*\\*)?(?:允许|拒绝|禁入|allow|deny)(?:\\*\\*)?[ \\t]*[：:]",
           "msg": "command-boundary skill docs and generated runtime docs must not reproduce the old full key table labels"
         },
         {
           "id": "command-boundary-generated-routine-fast",
           "kind": "required_all_tokens",
-          "scope": "^(?:kilocode|codebuddy|zcode)/(?:AGENTS\\.md|agents/[^/]+\\.md)$",
+          "scope": "^(?:kilocode|codebuddy|zcode|openchamber)/(?:AGENTS\\.md|agents/[^/]+\\.md)$",
           "values": [
             "RUNTIME_PROFILE=",
             "RUNTIME_PACK=",

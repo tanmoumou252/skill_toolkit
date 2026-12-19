@@ -1,24 +1,24 @@
 # checks
 
-三端代理规程与 skills 文档的常驻不变式对账器，兼计划/审查报告的机械质检器（零依赖，仅用 Node 内置模块）。
+四端代理规程与 skills 文档的常驻不变式对账器，兼计划/审查报告的机械质检器（零依赖，仅用 Node 内置模块）。
 
 ## 职责边界
 
-- 负责：扫描 `kilocode`/`codebuddy`/`zcode`/`skills` 下的 `.md`，校验 frontmatter 键集、必含条款、逐字闸门与配对等式。
+- 负责：扫描 `kilocode`/`codebuddy`/`zcode`/`openchamber`/`skills` 下的 `.md`，校验 frontmatter 键集、必含条款、逐字闸门与配对等式。
 - 不负责：mcp 运行时代码逻辑（归 `mcp/tests/`）；文档语义与文风判断——只报"违反即无歧义缺陷"的事实。
 
 ## 核心入口
 
 - 文档不变式扫描: `checks/run.mjs`
-- 产物生成与新鲜度闸: `checks/build-agents.mjs`（`node checks/build-agents.mjs --check` 只读校验 24 件产物与 spec/schema 一致；缺省不带 --check 时重生成产物）
-- 三端差异清点（观测器，非执法闸）: `checks/platform-inventory.mjs`（可选 `--out <基础路径>` 定制报告名，仅接受工作区内相对路径）
+- 产物生成与新鲜度闸: `checks/build-agents.mjs`（`node checks/build-agents.mjs --check` 只读校验 32 件产物与 spec/schema 一致；缺省不带 --check 时重生成产物）
+- 多端差异清点（观测器，非执法闸）: `checks/platform-inventory.mjs`（可选 `--out <基础路径>` 定制报告名，仅接受工作区内相对路径）
 
 ## 消费/调用约定
 
 ```bash
 npm test --prefix checks          # 文档不变式 + 检测器自测（合成夹具驱动，不读磁盘）
-node checks/build-agents.mjs --check   # 24 件编译产物与 spec/schema 一致性校验（只读）
-node checks/platform-inventory.mjs     # 三端差异清点，报告写受控计划产物目录（观测面，非执法闸）
+node checks/build-agents.mjs --check   # 32 件编译产物与 spec/schema 一致性校验（只读）
+node checks/platform-inventory.mjs     # 四端差异清点，报告写受控计划产物目录（观测面，非执法闸）
 ```
 
 退出码 `0` = 全部通过，`1` = 存在违反。

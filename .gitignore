@@ -9,6 +9,8 @@ codebuddy/AGENTS.md
 codebuddy/agents/
 zcode/AGENTS.md
 zcode/agents/
+openchamber/AGENTS.md
+openchamber/agents/
 skills/runtime-*/
 .github/assets/badges/
 # provenance（仅追溯，非业务契约）

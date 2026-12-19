@@ -20,13 +20,16 @@ const LEDGER_HIGH_RULES = [
   { rule: 'bug-ref', re: /(Bug\s?\d|缺陷\s?\d)/ },
   { rule: 'fix-id-ref', re: /(根因修复|误拒根因|收口批次|人类改判|人类定版|Bot\s?意见|review\s?契约|CodeRabbit\s?#\d|批次\s?\d|Batch\s?\d|P\d+-O\d+|防过修|负控|正控|方案\s?\d|契约\s?\d+[abc]?（|契约\s?[①②③④⑤⑥⑦⑧⑨]|父契约|行为契约\s?[0-9DW]|契约\s?§|契约\s?A\d|契约\s?:\d|(^|[^A-Za-z0-9])F\d{1,2}[a-z]?([^A-Za-z0-9]|$)|(^|[^A-Za-z0-9])E\d{1,2}([^A-Za-z0-9]|$)|(^|[^A-Za-z0-9])G\d{1,2}([^A-Za-z0-9]|$))/ },
   { rule: 'line-cross-ref', re: /\.(mjs|cjs|js|json|ya?ml|md):[0-9]+|（:[0-9]{2,4}|\(:[0-9]{2,4}/ },
+  // 过程验收探针残留与本机状态叙述——窄化语境模式，避让本仓器械专名（沙箱探针/实弹探针/探针回执）与「本机路径」类合法词。
+  { rule: 'probe-ref', re: /(验收探针|探针\s*P\d|探针组)/ },
+  { rule: 'local-machine-ref', re: /本机已/ },
 ];
 const LEDGER_MEDIUM_HINT_RE = /(本轮改为|经.*修正|复审后|回灌|返工|已按.*调整|定版|退役|旧口径|收口|根因|修复契约|锚测|波次)/;
 const EXCLUDED_PATH_RE = /(^|\/)(tests?|__tests__|fixtures?)\/|\.test\.[cm]?js$|regress\.mjs$|selftest\.mjs$/;
 // pr-review 复审报告目录——未跟踪报告在回执签发后由审查流程续写，不得参与未跟踪内容哈希
 //   （否则状态指纹必 stale）；仅限该目录，命中扫描不排除、不波及其他未跟踪文件。
 const PR_REVIEW_UNTRACKED_RE = /(^|\/)\.kilo\/plans\/pr-review\//;
-const SELF_REFERENCE_PATH_RE = /((^|\/)skills\/process-ledger-cleanup\/)|((^|\/)skills\/baseline-redlist\/SKILL\.md$)|((^|\/)skills\/(branch-surgery|git-commit-msg|plan-file-first|zcode-plan-first)\/SKILL\.md$)|((^|\/)skills\/runtime-[^/]+-governance\/SKILL\.md$)|((^|\/)mcp\/(ledger-scan-core\.cjs|plan-governor\.js)$)|((^|\/)checks\/(attack-ledger|registry|build-status-badges|tool-table-parity)(?:-selftest)?\.mjs$)|((^|\/)spec\/(blocks\/|anchor-library\/|governance-schema\.json$))|((^|\/)spec\/platform\/[^/]+\/manifest\.json$)|((^|\/)(codebuddy|kilocode|zcode)\/AGENTS\.md$)|((^|\/)(codebuddy|kilocode|zcode)\/README\.md$)|((^|\/)(codebuddy|kilocode|zcode)\/agents\/)|(^(AGENTS|README|BRANCH-MODEL)\.md$)/;
+const SELF_REFERENCE_PATH_RE = /((^|\/)skills\/process-ledger-cleanup\/)|((^|\/)skills\/baseline-redlist\/SKILL\.md$)|((^|\/)skills\/(branch-surgery|git-commit-msg|plan-file-first|zcode-plan-first)\/SKILL\.md$)|((^|\/)skills\/runtime-[^/]+-governance\/SKILL\.md$)|((^|\/)mcp\/(ledger-scan-core\.cjs|plan-governor\.js)$)|((^|\/)checks\/(attack-ledger|registry|build-status-badges|tool-table-parity)(?:-selftest)?\.mjs$)|((^|\/)spec\/(blocks\/|anchor-library\/|governance-schema\.json$))|((^|\/)spec\/platform\/[^/]+\/manifest\.json$)|((^|\/)(codebuddy|kilocode|zcode|openchamber)\/AGENTS\.md$)|((^|\/)(codebuddy|kilocode|zcode|openchamber)\/README\.md$)|((^|\/)(codebuddy|kilocode|zcode|openchamber)\/agents\/)|(^(AGENTS|README|BRANCH-MODEL)\.md$)/;
 
 function sha256(value) {
   // 字节级摘要完整性：Buffer 输入直接对原始字节计摘要——非法 UTF-8 字节序列经 utf8 解码

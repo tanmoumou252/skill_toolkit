@@ -2,16 +2,20 @@
 param(
     [Parameter()]
     [ValidateNotNullOrEmpty()]
-    [string] $TargetRoot = $HOME
+    [string] $TargetRoot = $HOME,
+    # MCP 运行时部署位（建议绝对路径）：显式传入才部署 mcp/plan-governor.js＋mcp/ledger-scan-core.cjs；
+    # 宿主 MCP 注册位不由本脚本自动改写（各宿主配置回写行为不一），落盘后由用户对齐注册并重启宿主。
+    [Parameter()]
+    [string] $McpTargetDir = ''
 )
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
-# ⚠️ 运行行为警告：本脚本一次运行会**同时安装三个客户端**（ZCode / Kilo Code / CodeBuddy），
-#    各自写入 $TargetRoot 下的 .zcode\、.config\kilo\、.codebuddy\。即使你只想装其中一个，
-#    也会三端全部落盘。脚本面向本地仓库检出后的开发/测试场景，不是生产安装器；
-#    生产安装请按 README 的「安装」段只复制目标平台的产物。
+# ⚠️ 运行行为警告：本脚本一次运行会**同时安装四个客户端**（ZCode / Kilo Code / CodeBuddy / OpenChamber），
+#    各自写入 $TargetRoot 下的 .zcode\、.config\kilo\、.codebuddy\、.config\opencode\。即使你只想装其中一个，
+#    也会四端全部落盘。脚本面向本地仓库检出后的开发/测试场景，不是生产安装器；
+#    生产安装请按 README 的「安装」段只复制目标平台的产物（OpenChamber 以 openchamber/README.md 为唯一权威）。
 # 安装语义：每客户端只装本平台 runtime pack 与通用技能；他平台 pack 不落盘。
 # 入口守卫：本机 Windows PowerShell 5.1 在混装 PSModulePath 下无法解析 Get-FileHash 等内建命令
 # （pwsh7 的 Core 版 Utility 模块目录被 5.1 先行发现但不兼容），必须用 PowerShell 7（pwsh）运行。
@@ -141,6 +145,8 @@ try {
         KiloAgentsFile = Join-Path $repoRoot 'kilocode\AGENTS.md'
         CodeBuddyAgents = Join-Path $repoRoot 'codebuddy\agents'
         CodeBuddyAgentsFile = Join-Path $repoRoot 'codebuddy\AGENTS.md'
+        OpenChamberAgents = Join-Path $repoRoot 'openchamber\agents'
+        OpenChamberAgentsFile = Join-Path $repoRoot 'openchamber\AGENTS.md'
         Skills = Join-Path $repoRoot 'skills'
     }
 
@@ -150,6 +156,8 @@ try {
     Assert-SourcePath -Path $sources.KiloAgentsFile -Kind File
     Assert-SourcePath -Path $sources.CodeBuddyAgents -Kind Directory
     Assert-SourcePath -Path $sources.CodeBuddyAgentsFile -Kind File
+    Assert-SourcePath -Path $sources.OpenChamberAgents -Kind Directory
+    Assert-SourcePath -Path $sources.OpenChamberAgentsFile -Kind File
     Assert-SourcePath -Path $sources.Skills -Kind Directory
 
     # 预期 skill 清单（fail-loud：漏提交/漏拷任一 SKILL.md 即中止，不静默跳过）。
@@ -182,24 +190,28 @@ try {
         ZcodeRoot = Join-Path $targetRoot '.zcode'
         KiloRoot = Join-Path $targetRoot '.config\kilo'
         CodeBuddyRoot = Join-Path $targetRoot '.codebuddy'
+        OpenChamberRoot = Join-Path $targetRoot '.config\opencode'
     }
 
     # 每平台专属 runtime pack 清单（目录名逐字对齐 build-agents resolveRuntimePackPath 产物形态）。
     $runtimePacks = [ordered]@{
-        Zcode    = @('runtime-zcode-execution-governance', 'runtime-zcode-plan-writer-governance', 'runtime-zcode-plan-reviewer-governance', 'runtime-zcode-pr-reviewer-governance')
-        Kilo     = @('runtime-kilocode-execution-governance', 'runtime-kilocode-plan-writer-governance', 'runtime-kilocode-plan-reviewer-governance', 'runtime-kilocode-pr-reviewer-governance')
-        CodeBuddy = @('runtime-codebuddy-execution-governance', 'runtime-codebuddy-plan-writer-governance', 'runtime-codebuddy-plan-reviewer-governance', 'runtime-codebuddy-pr-reviewer-governance')
+        Zcode       = @('runtime-zcode-execution-governance', 'runtime-zcode-plan-writer-governance', 'runtime-zcode-plan-reviewer-governance', 'runtime-zcode-pr-reviewer-governance')
+        Kilo        = @('runtime-kilocode-execution-governance', 'runtime-kilocode-plan-writer-governance', 'runtime-kilocode-plan-reviewer-governance', 'runtime-kilocode-pr-reviewer-governance')
+        CodeBuddy   = @('runtime-codebuddy-execution-governance', 'runtime-codebuddy-plan-writer-governance', 'runtime-codebuddy-plan-reviewer-governance', 'runtime-codebuddy-pr-reviewer-governance')
+        OpenChamber = @('runtime-openchamber-execution-governance', 'runtime-openchamber-plan-writer-governance', 'runtime-openchamber-plan-reviewer-governance', 'runtime-openchamber-pr-reviewer-governance')
     }
 
     $operations = @(
         @{ Name = 'ZCode'; SourceAgents = $sources.ZcodeAgents; SourceAgentsFile = $sources.ZcodeAgentsFile; TargetRoot = $targets.ZcodeRoot; RuntimePacks = $runtimePacks.Zcode; IncludeZcodePlanFirst = $true },
         @{ Name = 'Kilo'; SourceAgents = $sources.KiloAgents; SourceAgentsFile = $sources.KiloAgentsFile; TargetRoot = $targets.KiloRoot; RuntimePacks = $runtimePacks.Kilo; IncludeZcodePlanFirst = $false },
-        @{ Name = 'CodeBuddy'; SourceAgents = $sources.CodeBuddyAgents; SourceAgentsFile = $sources.CodeBuddyAgentsFile; TargetRoot = $targets.CodeBuddyRoot; RuntimePacks = $runtimePacks.CodeBuddy; IncludeZcodePlanFirst = $false }
+        @{ Name = 'CodeBuddy'; SourceAgents = $sources.CodeBuddyAgents; SourceAgentsFile = $sources.CodeBuddyAgentsFile; TargetRoot = $targets.CodeBuddyRoot; RuntimePacks = $runtimePacks.CodeBuddy; IncludeZcodePlanFirst = $false },
+        @{ Name = 'OpenChamber'; SourceAgents = $sources.OpenChamberAgents; SourceAgentsFile = $sources.OpenChamberAgentsFile; TargetRoot = $targets.OpenChamberRoot; RuntimePacks = $runtimePacks.OpenChamber; IncludeZcodePlanFirst = $false }
     )
 
     foreach ($operation in $operations) {
         $targetAgents = Join-Path $operation.TargetRoot 'agents'
         $targetSkills = Join-Path $operation.TargetRoot 'skills'
+        # OpenChamber 的 AGENTS.md 目标位是用户级回退 ~/.config/opencode/AGENTS.md（工作区根 AGENTS.md 自动注入，见 openchamber/README.md）。
         $targetAgentsFile = Join-Path $operation.TargetRoot 'AGENTS.md'
 
         Copy-FileChecked -Source $operation.SourceAgentsFile -Destination $targetAgentsFile
@@ -274,6 +286,24 @@ try {
         Write-Output ("{0}: copied AGENTS.md, agents, and {1} skills to {2}" -f $operation.Name, $skillSet.Count, $operation.TargetRoot)
         Write-Output ("{0}: skills = {1}" -f $operation.Name, ($skillSet -join ', '))
     }
+    # MCP 运行时面：plan-governor.js＋ledger-scan-core.cjs 同目录双文件（运行时硬加载同目录 core）。
+    # 仅在显式传入 -McpTargetDir 时部署；未传入时打印同步提示（注册位不由本脚本自动改写）。
+    if ($McpTargetDir) {
+        $mcpDir = Get-FullPath -Path $McpTargetDir
+        foreach ($mcpFile in @('plan-governor.js', 'ledger-scan-core.cjs')) {
+            $srcFile = Join-Path $repoRoot (Join-Path 'mcp' $mcpFile)
+            Assert-SourcePath -Path $srcFile -Kind File
+            Copy-FileChecked -Source $srcFile -Destination (Join-Path $mcpDir $mcpFile)
+            $srcHash = (Get-FileHash -LiteralPath $srcFile -Algorithm SHA256).Hash
+            $dstHash = (Get-FileHash -LiteralPath (Join-Path $mcpDir $mcpFile) -Algorithm SHA256).Hash
+            if ($srcHash -ne $dstHash) { throw "Copied MCP runtime content differs from source: $mcpFile" }
+        }
+        Write-Output ("MCP runtime: copied plan-governor.js + ledger-scan-core.cjs to {0}" -f $mcpDir)
+    }
+    else {
+        Write-Output "MCP runtime: 未传入 -McpTargetDir，跳过 mcp/plan-governor.js＋mcp/ledger-scan-core.cjs 部署；宿主 MCP 注册位请人工保持与仓库版本同步。"
+    }
+
     if ($residualFailures -gt 0) {
         throw "残留预期集之外目录 $residualFailures 项，分装未达精确集合契约（详见上方警告）"
     }

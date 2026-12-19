@@ -1,8 +1,8 @@
-// tool-table-parity.mjs — MCP tools/list 与三端 agent 工具面（Kilo permission / ZCode tools:）对账器。
+// tool-table-parity.mjs — MCP tools/list 与四端 agent 工具面（Kilo permission / ZCode tools: / OpenChamber permissions）对账器。
 // 零外部依赖，ESM；判据事实源=mcp/plan-governor.js 的工具注册表与平台 manifest 的权限/工具声明。
-// 触发域：新增/移除 MCP 工具时三端能力声明必须同步；Kilo 方言输入缺 permission 块时 fail-loud 拒析；
+// 触发域：新增/移除 MCP 工具时四端能力声明必须同步；Kilo 方言输入缺 permission 块时 fail-loud 拒析；
 //   不该触发域：移除集（SUBAGENT_RETIRED_TOOLS）与探针工具（debug_identity_echo，仅 MCP_IDENTITY_PROBE=1 注册）不参与对账。
-// 退化语义：缺 kilocode key、缺 zcode mount、面声明 server 未注册工具（反向）、retired-set drift 均结构化返回违规项；装载失败 fail-loud。
+// 退化语义：缺 kilocode key、缺 zcode mount、缺 openchamber 声明、面声明 server 未注册工具（反向）、retired-set drift 均结构化返回违规项；装载失败 fail-loud。
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -272,11 +272,13 @@ export function extractToolsList(source) {
 }
 
 // 从平台 agent 文本解析能力面：Kilo frontmatter 的 plan-governor-(main|subagent)_<tool>，
-//   ZCode frontmatter tools: 数组的 mcp__plan-governor-(main|subagent)__<tool>。
-// 方言隔离：zcode token 只计入 zcode 面，kilo permission 键只计入 kilocode 面；
+//   ZCode frontmatter tools: 数组的 mcp__plan-governor-(main|subagent)__<tool>，
+//   OpenChamber frontmatter permissions: 列表的 action: plan-governor-(main|subagent)_<tool>。
+// 方言隔离：zcode token 只计入 zcode 面，kilo permission 键只计入 kilocode 面，
+//   openchamber permissions action 只计入 openchamber 面；
 //   散文里出现的异方言 token 不得污染本面集合。
 // Kilo 方言仅取 permission 对象键：无 permission 块时 fail-loud 拒析，全文回退通道已移除——
-//   真实三端 agent 均有 permission 块，缺块输入只可能是残缺生成物或夹具笔误，
+//   真实四端 agent 均有 permission 块，缺块输入只可能是残缺生成物或夹具笔误，
 //   静默全文拾取会让 description/options/注释中的同名伪键混入对账面造成假阴性。
 function kiloPermissionScope(text) {
   const src = String(text);
@@ -347,6 +349,25 @@ function zcodeToolsScope(text) {
   }
   return out.join('\n');
 }
+// OpenChamber 权限面作用域：存在顶格 `permissions:` 声明键时只计该块内的列表项——
+//   方言语义（宿主实核）：deny＝宿主层工具不可见（注册期过滤，调用无法构造、零服务端往返）；
+//   未显式 deny 的 MCP 工具默认放行（allow-by-default），显式 allow 冗余但无害；宿主过滤只是
+//   UX 层收敛，不是信任边界，服务端实例身份闸/路径锁/黑名单独立执法。
+//   首个顶格非注释非空行（他键）终结该块；无声明键返回 null（空面，缺失交 checkParity 逐工具判红）。
+//   整行注释（含顶格 # 行）不终结块，解析前统一 stripYamlCommentLines 剔除。
+function openchamberPermissionsScope(text) {
+  const lines = String(text).split(/\r?\n/);
+  const start = lines.findIndex((l) => /^permissions[ \t]*:/.test(l));
+  if (start < 0) return null;
+  const buf = [];
+  for (let i = start + 1; i < lines.length; i++) {
+    const line = lines[i];
+    if (/^\s*#/.test(line)) { buf.push(line); continue; }
+    if (line.trim() && /^\S/.test(line)) break;
+    buf.push(line);
+  }
+  return buf.join('\n');
+}
 // 按角色（main/subagent）分面解析；返回 { main, subagent } 两个 Set——角色键数断言与分面对账单源。
 export function parseAgentToolSurfaceByRole(text, dialect = 'all') {
   const facets = { main: new Set(), subagent: new Set() };
@@ -391,6 +412,33 @@ export function parseAgentToolSurfaceByRole(text, dialect = 'all') {
       }
     }
   }
+  if (dialect === 'all' || dialect === 'openchamber') {
+    // OpenChamber 权限面：`permissions:` 列表每项 `- action: <tool或通配>`。
+    //   精确名 `plan-governor-(main|subagent)_<tool>` 计入对应角色面；纯通配（如 `plan-governor-main_*`）
+    //   用于屏蔽对侧实例，不计入面且不抛（缺失由 checkParity 逐工具判红）；含 `plan-governor-` 的
+    //   畸形 token（前缀污染、空后缀、半截通配）整体 fail-loud 抛 tool-parity-openchamber-malformed-token。
+    const scope = openchamberPermissionsScope(String(text));
+    if (scope !== null) {
+      const exactRe = /^plan-governor-(main|subagent)_([a-z0-9_]+(?:-[a-z0-9_]+)*)$/;
+      const wildcardRe = /^plan-governor-(main|subagent)_\*$/;
+      for (const rawLine of stripYamlCommentLines(scope).split(/\r?\n/)) {
+        const am = /^[ \t]*(?:-[ \t]+)?action[ \t]*:[ \t]*(.*)$/.exec(rawLine);
+        if (!am) continue;
+        let value = am[1].trim();
+        const hash = value.search(/[ \t]#/);
+        if (hash >= 0) value = value.slice(0, hash).trim();
+        if (!value) continue;
+        if (/^(['"]).*\1$/.test(value)) value = value.slice(1, -1);
+        if (!value.includes('plan-governor-')) continue;
+        if (wildcardRe.test(value)) continue;
+        const vm = exactRe.exec(value);
+        if (!vm) {
+          throw new Error('tool-parity-openchamber-malformed-token: ' + value + '（OpenChamber permissions action 非合法工具标识符，拒绝静默计入工具面）');
+        }
+        facets[vm[1]].add(vm[2]);
+      }
+    }
+  }
   return facets;
 }
 // 合并面（main+subagent 并集）；与改造前语义逐字等价（并集=合并面由自测等价断言守护）。
@@ -403,17 +451,22 @@ export function parseAgentToolSurface(text, dialect = 'all') {
 //   unknown=平台面声明了 server 未注册的工具（反向）；retired 集两向均豁免——
 //   retired 工具不参与 missing 判定，平台面对已移除工具的残留声明不判 unknown
 //   （该场景由 retired-drift 对 retired 集本身的漂移判定负责）。
-// surfaces=null → 旧调用形态（合并面）；显式 surfaces 时按平台面（kilocode/zcode）单独判定。
-export function checkParity({ serverTools, kilocodeSurface, zcodeSurface, retired = [], surfaces = null }) {
+// surfaces=null → 旧调用形态（合并面）；显式 surfaces 时按平台面（kilocode/zcode/openchamber）单独判定，
+//   只校验 surfaces 中已提供的平台键（缺键不误红，旧夹具 {kilocode,zcode} 语义保持）；legacy 形态可传可选
+//   openchamberSurface（提供了才校验 openchamber 面）。
+export function checkParity({ serverTools, kilocodeSurface, zcodeSurface, openchamberSurface, retired = [], surfaces = null }) {
   const violations = [];
   const retiredSet = new Set(retired);
   const serverSet = new Set(serverTools.filter((t) => !retiredSet.has(t) && t !== 'debug_identity_echo'));
+  const hasKey = (k) => !!surfaces && Object.prototype.hasOwnProperty.call(surfaces, k);
   const pairs = surfaces ? [
-    ['tool-parity-kilocode-missing', 'tool-parity-kilocode-unknown', surfaces.kilocode || new Set(), 'Kilo 权限面'],
-    ['tool-parity-zcode-missing', 'tool-parity-zcode-unknown', surfaces.zcode || new Set(), 'ZCode tools: 面'],
+    ...(hasKey('kilocode') ? [['tool-parity-kilocode-missing', 'tool-parity-kilocode-unknown', surfaces.kilocode || new Set(), 'Kilo 权限面']] : []),
+    ...(hasKey('zcode') ? [['tool-parity-zcode-missing', 'tool-parity-zcode-unknown', surfaces.zcode || new Set(), 'ZCode tools: 面']] : []),
+    ...(hasKey('openchamber') ? [['tool-parity-openchamber-missing', 'tool-parity-openchamber-unknown', surfaces.openchamber || new Set(), 'OpenChamber permissions 面']] : []),
   ] : [
     ['tool-parity-kilocode-missing', 'tool-parity-kilocode-unknown', kilocodeSurface, 'Kilo permission 面'],
     ['tool-parity-zcode-missing', 'tool-parity-zcode-unknown', zcodeSurface, 'ZCode tools: 面'],
+    ...(openchamberSurface ? [['tool-parity-openchamber-missing', 'tool-parity-openchamber-unknown', openchamberSurface, 'OpenChamber permissions 面']] : []),
   ];
   for (const t of serverSet) {
     for (const [id, , surface, label] of pairs) {
@@ -435,11 +488,16 @@ export function checkParity({ serverTools, kilocodeSurface, zcodeSurface, retire
 }
 
 // 按来源方言分别构建平台工具面（单一事实源）：Kilo 只读 files[].frontmatter 的 Kilo 方言键，
-//   ZCode 只读 files[].tools 的 ZCode 方言键；散文/异方言 token 不进入对方面。
+//   ZCode 只读 files[].tools 的 ZCode 方言键，OpenChamber 只读 files[].frontmatter 的 permissions: 列表；
+//   散文/异方言 token 不进入对方面。
 //   facets（增量，向后兼容）：按角色（main/subagent）分面集合；合并面＝两分面并集（单源，
 //   等价性由自测 tool-parity-build-surfaces-role-facets 守护），角色键数断言由此推导。
-export function buildSurfaces(kiloManifest, zcodeManifest) {
-  const facets = { kilocode: { main: new Set(), subagent: new Set() }, zcode: { main: new Set(), subagent: new Set() } };
+export function buildSurfaces(kiloManifest, zcodeManifest, openchamberManifest = null) {
+  const facets = {
+    kilocode: { main: new Set(), subagent: new Set() },
+    zcode: { main: new Set(), subagent: new Set() },
+    openchamber: { main: new Set(), subagent: new Set() },
+  };
   for (const f of (kiloManifest && kiloManifest.files) || []) {
     if (!f.frontmatter) continue; // 非 Kilo 代理条目（如 AGENTS.md 执行档）不携 frontmatter，跳过不入 Kilo 面；携 frontmatter 而缺 permission 块的代理条目仍 fail-loud。
     const role = parseAgentToolSurfaceByRole(f.frontmatter || '', 'kilocode');
@@ -451,9 +509,16 @@ export function buildSurfaces(kiloManifest, zcodeManifest) {
     for (const k of role.main) facets.zcode.main.add(k);
     for (const k of role.subagent) facets.zcode.subagent.add(k);
   }
+  for (const f of (openchamberManifest && openchamberManifest.files) || []) {
+    if (!f.frontmatter) continue; // AGENTS.md 执行档不携 frontmatter，跳过不入面。
+    const role = parseAgentToolSurfaceByRole(f.frontmatter || '', 'openchamber');
+    for (const k of role.main) facets.openchamber.main.add(k);
+    for (const k of role.subagent) facets.openchamber.subagent.add(k);
+  }
   const kilocode = new Set([...facets.kilocode.main, ...facets.kilocode.subagent]);
   const zcode = new Set([...facets.zcode.main, ...facets.zcode.subagent]);
-  return { kilocode, zcode, facets };
+  const openchamber = new Set([...facets.openchamber.main, ...facets.openchamber.subagent]);
+  return { kilocode, zcode, openchamber, facets };
 }
 
 // 读盘装载（供 run.mjs CLI 使用）：装载失败由调用方归因，本函数抛错。
@@ -462,11 +527,12 @@ export function loadParity(root = ROOT) {
   const serverTools = extractToolsList(src);
   const kiloManifest = JSON.parse(fs.readFileSync(path.join(root, 'spec', 'platform', 'kilocode', 'manifest.json'), 'utf8'));
   const zcodeManifest = JSON.parse(fs.readFileSync(path.join(root, 'spec', 'platform', 'zcode', 'manifest.json'), 'utf8'));
+  const openchamberManifest = JSON.parse(fs.readFileSync(path.join(root, 'spec', 'platform', 'openchamber', 'manifest.json'), 'utf8'));
   // 单一事实源＝按来源方言隔离的 buildSurfaces；不再用全文双正则的合并面。
-  const surfaces = buildSurfaces(kiloManifest, zcodeManifest);
+  const surfaces = buildSurfaces(kiloManifest, zcodeManifest, openchamberManifest);
   const retiredMatch = /SUBAGENT_RETIRED_TOOLS\s*=\s*new Set\(\[([^\]]*)\]\)/.exec(src);
   const retired = retiredMatch ? [...retiredMatch[1].matchAll(/'([^']+)'/g)].map((x) => x[1]) : [];
-  return { serverTools, kilocodeSurface: surfaces.kilocode, zcodeSurface: surfaces.zcode, surfaces, retired };
+  return { serverTools, kilocodeSurface: surfaces.kilocode, zcodeSurface: surfaces.zcode, openchamberSurface: surfaces.openchamber, surfaces, retired };
 }
 
 const isMain = process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href;

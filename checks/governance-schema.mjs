@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 // 双方均为函数声明的延迟求值——本文件被 invariants 以 loadGovernanceSchema/runtimePackPath 消费，
 // 两模块顶层均无跨模块执行期调用，回归以 governance-schema-selftest 与 run.mjs 闸族全绿兜底）。
 import { scanFences } from './invariants.mjs';
+import { PLATFORMS } from './registry.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(HERE, '..');
@@ -23,7 +24,7 @@ export const STRICT_TOP_KEYS = [
   'alwaysOnTokens',
   'ruleExecutor',
 ];
-export const PLATFORM_IDS = ['kilocode', 'codebuddy', 'zcode'];
+export const PLATFORM_IDS = [...PLATFORMS];
 export const PROFILE_IDS = ['execution', 'plan-writer', 'plan-reviewer', 'pr-reviewer'];
 const RISK_REGEX = /^RISK_BASIS=(\d+)\|(是|否)\|(是|否)\|(是|否)\|(是|否)$/;
 
@@ -441,7 +442,7 @@ export function deriveRiskBasisFromPlan(planText, schema) {
     if (/(?:external|外部|副作用|side.?effect|网络|network|安装|install)/i.test(f)) externalSideEffect = true;
   }
   if (files.length > s.risk.routine.maxFiles) codeOrConfig = true;
-  const businessDirs = [...topDirs].filter((d) => /^(?:mcp|checks|spec|skills|kilocode|codebuddy|zcode)$/.test(d));
+  const businessDirs = [...topDirs].filter((d) => /^(?:mcp|checks|spec|skills|kilocode|codebuddy|zcode|openchamber)$/.test(d));
   if (businessDirs.length > 1 || topDirs.size > 2) crossModule = true;
   else if (businessDirs.length === 1 && files.some((f) => /^(?:mcp|checks|spec)\//.test(f))) crossModule = true;
   // externalSideEffect 缺失 ⇒ GOVERNED（按是处理，不放行缺字段）；仅从围栏外内容判定。

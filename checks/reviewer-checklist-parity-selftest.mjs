@@ -79,5 +79,16 @@ function check(name, ok, detail) {
     r.violations.some((v) => v.id === 'reviewer-checklist-parity-mismatch'), JSON.stringify(r.violations));
 }
 
+// 真实四端装载：8 组（4 平台 × 2 reviewer 角色）全在场且零漂移。
+if (typeof gateNs.loadReviewerChecklistParity === 'function') {
+  const realEntries = gateNs.loadReviewerChecklistParity();
+  const realResult = checkReviewerChecklistParity(realEntries);
+  check('reviewer-checklist-parity-real-four-platforms',
+    realEntries.length === 8 && realResult.violations.length === 0,
+    'entries=' + realEntries.length + ' violations=' + JSON.stringify(realResult.violations));
+} else {
+  check('reviewer-checklist-parity-real-four-platforms', false, 'loadReviewerChecklistParity missing');
+}
+
 console.log(failures === 0 ? 'REVIEWER-CHECKLIST-PARITY-SELFTEST ALL OK' : 'REVIEWER-CHECKLIST-PARITY-SELFTEST FAILURES=' + failures);
 process.exit(failures === 0 ? 0 : 1);

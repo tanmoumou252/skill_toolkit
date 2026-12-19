@@ -65,14 +65,16 @@ const rm = (r) => fs.rmSync(r, { recursive: true, force: true });
 
   const prodBlocked = mkTree([{ path: '.coderabbit.yaml', content: CODERABBIT_MAIN_OK + '    - "!kilocode/**"\n' }]);
   const blockedRes = checkCoderabbitAndSyncupstream({ devRoot: devOk, productsRoot: prodBlocked });
+  const prodBlockedOc = mkTree([{ path: '.coderabbit.yaml', content: CODERABBIT_MAIN_OK + '    - "!openchamber/**"\n' }]);
+  const blockedOcRes = checkCoderabbitAndSyncupstream({ devRoot: devOk, productsRoot: prodBlockedOc });
 
   const prodSync = mkTree([{ path: '.coderabbit.yaml', content: CODERABBIT_MAIN_OK }, '.github/workflows/sync-upstream.yml']);
   const syncRes = checkCoderabbitAndSyncupstream({ devRoot: devOk, productsRoot: prodSync });
 
   check('branch-parity-coderabbit-and-syncupstream',
-    okRes.ok === true && noDevRes.ok === false && blockedRes.ok === false && syncRes.ok === false,
-    JSON.stringify({ ok: okRes, noDev: noDevRes, blocked: blockedRes, sync: syncRes }));
-  rm(devOk); rm(prodOk); rm(devNoDev); rm(prodBlocked); rm(prodSync);
+    okRes.ok === true && noDevRes.ok === false && blockedRes.ok === false && blockedOcRes.ok === false && syncRes.ok === false,
+    JSON.stringify({ ok: okRes, noDev: noDevRes, blocked: blockedRes, blockedOc: blockedOcRes, sync: syncRes }));
+  rm(devOk); rm(prodOk); rm(devNoDev); rm(prodBlocked); rm(prodBlockedOc); rm(prodSync);
 }
 
 // 3) branch-parity-no-symlink-in-deliverables

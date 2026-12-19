@@ -4,10 +4,10 @@
 
 ### 1. 安装态：用户安装后目标工作区真实存在
 
-- `skills/<skill-name>/`：通用技能，安装到 `~/.config/kilo/skills/`、`~/.zcode/skills/`、`~/.codebuddy/skills/`。
+- `skills/<skill-name>/`：通用技能，安装到 `~/.config/kilo/skills/`、`~/.zcode/skills/`、`~/.codebuddy/skills/`、`~/.config/opencode/skills/`。
   - 通用：plan-file-first、pwsh-gnu-bridge、branch-surgery、rework-human-clean、process-ledger-cleanup、review-triage-archaeology、git-commit-msg、lean-readme、baseline-redlist、command-delivery、zcode-plan-first。
-  - 运行包：`skills/runtime-<platform>-<role>-governance/SKILL.md`，三端 ×（execution / plan-writer / plan-reviewer / pr-reviewer）共 12 件。
-- 平台入口：`kilocode/`、`codebuddy/`、`zcode/` 下的 `AGENTS.md` 与 `agents/*.md`，复制到对应配置目录。
+  - 运行包：`skills/runtime-<platform>-<role>-governance/SKILL.md`，四端 ×（execution / plan-writer / plan-reviewer / pr-reviewer）共 16 件。
+- 平台入口：`kilocode/`、`codebuddy/`、`zcode/`、`openchamber/` 下的 `AGENTS.md` 与 `agents/*.md`，复制到对应配置目录（OpenChamber 为 `~/.config/opencode/agents/`，工作区根 `AGENTS.md` 自动注入；完整安装与 MCP 注册见 `openchamber/README.md`）。
 - `mcp/plan-governor.js`：受控终端 / 受控写 / 租约 / 台账 MCP，以 main + subagent 双实例注册进平台配置；运行时硬加载同目录 `mcp/ledger-scan-core.cjs`（台账扫描/回执单一事实源）。可直接配置指向仓库入口，无需先安装平台产物；分发安装时两文件须同目录部署。
 - 前置：便携版 PowerShell 7、PortableGit 加入 PATH；非标准安装位在 MCP 注册 env 设 `MCP_GIT_BASH` / `MCP_PWSH` 钉定（详见 `mcp/README.md` 部署注记）。
 - 目标工作区产物：计划目录（`.kilo` 下 `plans` 子目录）内的计划、证据、shadow、PR 报告、租约。
@@ -24,7 +24,7 @@
 
 ### 3. 生成态：由开发态编译出的产物
 
-- 三端共 24 件：12 件平台入口（3×`AGENTS.md` + 9×`agents/*.md`）+ 12 件 runtime packs。
+- 四端共 32 件：16 件平台入口（4×`AGENTS.md` + 12×`agents/*.md`）+ 16 件 runtime packs。
 - 头部标记 `<!-- GENERATED from spec@<hash>; do not edit -->`。
 - 由 `node checks/build-agents.mjs` 从 `spec/` 生成，`node checks/build-agents.mjs --check` 验新鲜度。
 
@@ -77,7 +77,7 @@
 本仓分**两条长期分支**（`main` 产物支 / `dev` 生成器支），另设 **`products` 交付暂存支**：dev 投影 → PR 合入 main。
 
 - **dev（生成器支，开发真相源）**：跟踪 `spec/`、`checks/`、`mcp/` 源码与手写 skills、二象/分歧文件、工作流；生成态产物现生成、不跟踪（见 `.gitignore`）。全部闸门（checks + mcp + `build-agents --check`）只在 dev 跑，唯一入口＝根 `package.json` 的 `npm run test:final-gate`（冻结命令链，禁 prompt 临时列命令）。
-- **products（交付暂存支）**：只含可安装交付物（MCP 运行时、手写 skills、三端入口与 runtime 包、徽章、自动化层副本），由 dev 经 `node checks/publish-products.mjs <products-worktree>` 投影而来；经 PR 合入 `main`。
+- **products（交付暂存支）**：只含可安装交付物（MCP 运行时、手写 skills、四端入口与 runtime 包、徽章、自动化层副本），由 dev 经 `node checks/publish-products.mjs <products-worktree>` 投影而来；经 PR 合入 `main`。
 - **main（交付默认支 / 安装下载入口）**：等于 products 的交付物集；不跑检查。
 
 规则：

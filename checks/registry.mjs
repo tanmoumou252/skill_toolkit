@@ -11,7 +11,7 @@
 //   3. 【平台私有调用标识】用必含表达，不用禁含表达。
 //   4. 扫描面按路径模式分类，不硬编码文件清单，新增文件自动纳入。
 
-export const PLATFORMS = ['kilocode', 'codebuddy', 'zcode'];
+export const PLATFORMS = ['kilocode', 'codebuddy', 'zcode', 'openchamber'];
 
 // —— 扫描面分类 ——
 // 登记制局限明示：本表与 platformOf 的平台名硬编码是有意登记制，非疏漏——AGENT_KEYS/
@@ -20,12 +20,12 @@ export const PLATFORMS = ['kilocode', 'codebuddy', 'zcode'];
 // SCAN_ROOTS；未登记的顶层目录与未分类的平台治理/代理文件分别由 run.mjs 的
 // unscanned-root-directory 与 unclassified-platform-file 检查大声报错（fail-loud），不得静默丢弃。
 export const CLASSES = [
-  { id: 'platform-governance', re: /^(kilocode|codebuddy|zcode)\/AGENTS\.md$/, frontmatter: 'absent' },
-  { id: 'platform-agent', re: /^(kilocode|codebuddy|zcode)\/agents\/[^/]+\.md$/, frontmatter: 'present' },
+  { id: 'platform-governance', re: /^(kilocode|codebuddy|zcode|openchamber)\/AGENTS\.md$/, frontmatter: 'absent' },
+  { id: 'platform-agent', re: /^(kilocode|codebuddy|zcode|openchamber)\/agents\/[^/]+\.md$/, frontmatter: 'present' },
   { id: 'skill', re: /^skills\/[^/]+\/SKILL\.md$/, frontmatter: 'present' },
   {
     id: 'doc',
-    re: /^(?:(?:kilocode|codebuddy|zcode)\/README\.md|skills\/README\.md|kilocode\/permission-template\.md|skills\/[^/]+\/references\/[^/]+\.md)$/,
+    re: /^(?:(?:kilocode|codebuddy|zcode|openchamber)\/README\.md|skills\/README\.md|kilocode\/permission-template\.md|skills\/[^/]+\/references\/[^/]+\.md)$/,
     frontmatter: 'absent',
   },
 ];
@@ -43,6 +43,10 @@ export const AGENT_KEYS = {
   zcode: {
     whitelist: ['name', 'description', 'color', 'tools', 'permissionMode', 'injectAgentsMd'],
     required: ['name', 'description', 'tools', 'permissionMode', 'injectAgentsMd'],
+  },
+  openchamber: {
+    whitelist: ['description', 'mode', 'color', 'permissions'],
+    required: ['description', 'mode', 'permissions'],
   },
 };
 
@@ -164,9 +168,10 @@ export const REQUIRED_SKILL_GATE_IDS = [
 
 // 平台私有键：出现在其他平台即判串台
 export const PRIVATE_AGENT_KEYS = {
-  kilocode: ['mode', 'options', 'permission'],
+  kilocode: ['options', 'permission'],
   codebuddy: ['model', 'agentMode', 'enabled', 'enabledAutoRun', 'mcpServers'],
-  zcode: ['color', 'permissionMode', 'injectAgentsMd'],
+  zcode: ['permissionMode', 'injectAgentsMd'],
+  openchamber: ['permissions'],
 };
 
 // kilocode 实测雷区（kilocode/permission-template.md 公理）
@@ -263,7 +268,7 @@ export const SIZE_BUDGET_CEILING = {
 // 保留空表导出作为 legacy 预算检查和选装漂移检查的默认参数。
 export const SIZE_BUDGET_EXEMPT = {};
 
-const P = 'kilocode|codebuddy|zcode';
+const P = 'kilocode|codebuddy|zcode|openchamber';
 
 // —— 条款文本派生 ——
 // CLAUSES.text 历史上是锚库正文的「字面重复（双写）」：spec/anchor-library/<id>.md 改措辞而
@@ -345,7 +350,7 @@ export const CLAUSES = [
   {
     id: 'git-write-confirm-execution',
     // 派生条款（fromAnchor 单一事实源）：子串取「锚库 ∩ 装配块正文」交叉段——新锚与本计划
-    // 重写的铁律正文/plan-writer 正文均逐字含此短语；expect 覆盖三端 AGENTS.md + 三端
+    // 重写的铁律正文/plan-writer 正文均逐字含此短语；expect 覆盖四端 AGENTS.md + 四端
     // plan-writer 代理（执行主体为已获 EXECUTING 授权的编排主执行 Agent 的落位面）。
     text: fromAnchor('git-write-confirm-execution', 'Git 写二次确认执行门'),
     expect: [
@@ -695,7 +700,7 @@ export const CLAUSES = [
     //   子串取「锚库正文 ∩ 渲染产物正文」交叉段（产物只装配 spec/blocks/**，见 fromAnchor 契约）。
     text: fromAnchor('landing-timing-skeleton-sentinel', '首笔即落骨架+哨兵'),
     // 分段落笔（增量落盘）时序义务：长文起草首笔即落骨架+哨兵，其后每节一次串替换。
-    // 义务文本锚定在 body-incremental-landing.md 的「时序义务」节；plan-writer 三端流水线
+    // 义务文本锚定在 body-incremental-landing.md 的「时序义务」节；plan-writer 四端流水线
     // 步骤 2 与 zcode 落盘回报句、两份 plan-first 技能（主会话直写长计划场景）同须在场。
     expect: [
       new RegExp(`^(?:${P})/agents/plan-writer[^/]*\\.md$`),
@@ -706,7 +711,7 @@ export const CLAUSES = [
     id: 'pr-reviewer-r2-report-path',
     // PR r2 独立报告路径。锚库归档块与 spec/blocks 生成载体双在（blocks 保证
     //   =body-shared-plan-writer/body-zcode-plan-writer 派发段 ∩ body-shared-pr-reviewer g49 参数行），
-    //   expect 收窄为 6 件 PR 产物（3 writer + 3 pr-reviewer），plan-reviewer 不在义务面。
+    //   expect 收窄为 8 件 PR 产物（4 writer + 4 pr-reviewer），plan-reviewer 不在义务面。
     text: fromAnchor('pr-reviewer-r2-report-path', '-r2-pr-review.md'),
     expect: [
       new RegExp(`^(?:${P})/agents/(?:plan-writer|pr-reviewer)[^/]*\\.md$`),
@@ -716,7 +721,7 @@ export const CLAUSES = [
     id: 'resumable-path-protocol',
     // Resume/`[RESUMABLE] RESUME_PATH=` 协议。锚库归档块与 blocks 保证
     //   =body-incremental-landing.md（唯一 blocks 载体；plan-reviewer/pr-reviewer 也装配该 block，
-    //   属"链序合并不禁含"允许的 over-coverage，非本 clause 义务面），expect 只锁 3 writer + 2 plan-first skill。
+    //   属"链序合并不禁含"允许的 over-coverage，非本 clause 义务面），expect 只锁 4 writer + 2 plan-first skill。
     text: fromAnchor('resumable-path-protocol', 'RESUME_PATH='),
     expect: [
       new RegExp(`^(?:${P})/agents/plan-writer[^/]*\\.md$`),
@@ -727,7 +732,7 @@ export const CLAUSES = [
     id: 'review-exit-surface-audit',
     // 派生条款（fromAnchor 单一事实源）：text 运行时取自锚库正文，双写漂移结构性消除；
     //   子串取「锚库正文 ∩ 渲染产物正文」交叉段（产物只装配 spec/blocks/**，见 fromAnchor 契约）。
-    //   义务反蒸发锁：锁出口面反查专名（离开系统）于 6 件 reviewer 产物，防压缩式改写静默摘除。
+    //   义务反蒸发锁：锁出口面反查专名（离开系统）于 8 件 reviewer 产物，防压缩式改写静默摘除。
     text: fromAnchor('review-exit-surface-audit', '离开系统'),
     expect: [new RegExp(`^(?:${P})/agents/(?:plan-reviewer|pr-reviewer)[^/]*\\.md$`)],
   },
@@ -735,7 +740,7 @@ export const CLAUSES = [
     id: 'review-enumeration-commitment-sweep',
     // 派生条款（fromAnchor 单一事实源）：text 运行时取自锚库正文，双写漂移结构性消除；
     //   子串取「锚库正文 ∩ 渲染产物正文」交叉段（产物只装配 spec/blocks/**，见 fromAnchor 契约）。
-    //   义务反蒸发锁：锁枚举面回查专名（承诺图）于 6 件 reviewer 产物。
+    //   义务反蒸发锁：锁枚举面回查专名（承诺图）于 8 件 reviewer 产物。
     text: fromAnchor('review-enumeration-commitment-sweep', '承诺图'),
     expect: [new RegExp(`^(?:${P})/agents/(?:plan-reviewer|pr-reviewer)[^/]*\\.md$`)],
   },
@@ -743,7 +748,7 @@ export const CLAUSES = [
     id: 'review-axis-archive-pointer',
     // 派生条款（fromAnchor 单一事实源）：text 运行时取自锚库正文，双写漂移结构性消除；
     //   子串取「锚库正文 ∩ 渲染产物正文」交叉段（产物只装配 spec/blocks/**，见 fromAnchor 契约）。
-    //   义务反蒸发锁：锁溯源指针专名（细则归档）于 6 件 reviewer 产物。
+    //   义务反蒸发锁：锁溯源指针专名（细则归档）于 8 件 reviewer 产物。
     text: fromAnchor('review-axis-archive-pointer', '细则归档'),
     expect: [new RegExp(`^(?:${P})/agents/(?:plan-reviewer|pr-reviewer)[^/]*\\.md$`)],
   },
