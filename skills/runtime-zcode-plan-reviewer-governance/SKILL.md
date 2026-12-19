@@ -3,7 +3,7 @@ name: runtime-zcode-plan-reviewer-governance
 description: Generated governed runtime pack for zcode/plan-reviewer. Load only when RISK_TIER=GOVERNED.
 ---
 
-<!-- GENERATED from spec@d10cae38840e; do not edit -->
+<!-- GENERATED from spec@04027861c74e; do not edit -->
 
 # Plan-Reviewer-SP：影子起草与镜像对账子代理
 

@@ -6,12 +6,12 @@
 
 | 分支 | 定位 | 跟踪内容 | 闸门 |
 | --- | --- | --- | --- |
-| `main`（默认分支） | 产物支 / 安装下载入口 | 只含可安装交付物：MCP 运行时 5 件 + `mcp/README.md`；手写 skills（含 references）+ `skills/README.md`；12 平台入口（`kilocode`/`codebuddy`/`zcode` 的 `AGENTS.md` + `agents/`）；12 runtime packs；21 徽章（`.github/assets/badges/**`）；平台手写资产；`.github/workflows/*`（除 `sync-upstream.yml`）+ `.github/scripts/*`（除 `sync-upstream.sh`）+ `pull_request_template.md` + `rulesets/*.json` + `.coderabbit.yaml`；`README.md`、`LICENSE`、`.gitattributes`、`.gitignore`、`BRANCH-MODEL.md`、`PRODUCTS-MANIFEST.json` | 不跑 |
+| `main`（默认分支） | 产物支 / 安装下载入口 | 只含可安装交付物：MCP 运行时 5 件 + `mcp/README.md`；手写 skills（含 references）+ `skills/README.md`；16 平台入口（`kilocode`/`codebuddy`/`zcode`/`openchamber` 的 `AGENTS.md` + `agents/`）；16 runtime packs；21 徽章（`.github/assets/badges/**`）；平台手写资产；`.github/workflows/*`（除 `sync-upstream.yml`）+ `.github/scripts/*`（除 `sync-upstream.sh`）+ `pull_request_template.md` + `rulesets/*.json` + `.coderabbit.yaml`；`README.md`、`LICENSE`、`.gitattributes`、`.gitignore`、`BRANCH-MODEL.md`、`PRODUCTS-MANIFEST.json` | 不跑 |
 | `dev` | 生成器支 / 开发真相源 | `spec/**`、`checks/**`、根 `AGENTS.md`、`skill_toolkit.code-workspace`；手写 skills 源；生成态产物现生成、不跟踪（见 `.gitignore`） | checks + mcp + `build-agents --check` 全在此跑 |
 
 ## 生成态产物
 
-- 24 件生成产物（12 平台入口 + 12 runtime packs）由 `node checks/build-agents.mjs` 生成。
+- 32 件生成产物（16 平台入口 + 16 runtime packs）由 `node checks/build-agents.mjs` 生成。
 - 21 件徽章（13 状态/风险 + 8 octicon）由 `node checks/build-status-badges.mjs` 生成。
 - 二者在 dev 上 `ignore` 且不跟踪，由投影脚本复制进产物支。
 
@@ -42,7 +42,7 @@
 
 ## 配置二象
 
-- `.coderabbit.yaml`：dev 与 main 各一份。dev 侧 `base_branches` 含 `^dev$`（功能 PR 目标自动审查）；main 侧副本的 `path_filters` 不得屏蔽交付面（`!kilocode/**`、`!codebuddy/**`、`!zcode/**`、`!skills/runtime-*/**`）。
+- `.coderabbit.yaml`：dev 与 main 各一份。dev 侧 `base_branches` 含 `^dev$`（功能 PR 目标自动审查）；main 侧副本的 `path_filters` 不得屏蔽交付面（`!kilocode/**`、`!codebuddy/**`、`!zcode/**`、`!openchamber/**`、`!skills/runtime-*/**`）。
 - `sync-upstream.yml` / `sync-upstream.sh`：仅 dev，产物支不携带（避免在 main 触发同步与强推 dev）。
 
 ## 工作流

@@ -3,7 +3,7 @@ name: runtime-codebuddy-plan-writer-governance
 description: Generated governed runtime pack for codebuddy/plan-writer. Load only when RISK_TIER=GOVERNED.
 ---
 
-<!-- GENERATED from spec@d10cae38840e; do not edit -->
+<!-- GENERATED from spec@04027861c74e; do not edit -->
 
 # Plan-Writer SP（CodeBuddy 计划总指挥与起草回灌）
 

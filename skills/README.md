@@ -9,14 +9,21 @@
 
 ## 核心入口
 
-- 计划先行与三闸门分离: `skills/plan-file-first/SKILL.md`
-- Windows 终端互操作: `skills/pwsh-gnu-bridge/SKILL.md`
+| 技能                      | 说明                          | 路径                                        |
+| ------------------------- | ----------------------------- | ------------------------------------------- |
+| plan-file-first           | 计划先行与三闸门分离          | `skills/plan-file-first/SKILL.md`           |
+| pwsh-gnu-bridge           | Windows 终端互操作            | `skills/pwsh-gnu-bridge/SKILL.md`           |
+| review-triage-archaeology | 成批外部代码审查意见分流      | `skills/review-triage-archaeology/SKILL.md` |
+| branch-surgery            | 分支手术协议                  | `skills/branch-surgery/SKILL.md`            |
+| rework-human-clean        | `REWORK=HUMAN_CLEAN` 自洁契约 | `skills/rework-human-clean/SKILL.md`        |
+| baseline-redlist          | 基线红名单与新增红判定协议    | `skills/baseline-redlist/SKILL.md`          |
+| command-delivery          | 命令交付终端一致性纪律        | `skills/command-delivery/SKILL.md`          |
 
-其余技能（ZCode 调度、提交信息、文档规范、审查分流、分支手术、自洁、红名单、命令交付）各见其目录 `SKILL.md` 的 `description`。
+其余技能（ZCode 调度、提交信息、文档规范）各见其目录 `SKILL.md` 的 `description`。
 
 ## 消费/调用约定
 
-由平台宿主按匹配规则自动加载。安装路径：Kilo 复制到 `~/.config/kilo/skills/<name>/`，ZCode 复制到 `~/.zcode/skills/<name>/`，CodeBuddy 复制到 `~/.codebuddy/skills/<name>/`；`references/` 目录随技能整体复制。
+由平台宿主按匹配规则自动加载。安装路径：Kilo 复制到 `~/.config/kilo/skills/<name>/`，ZCode 复制到 `~/.zcode/skills/<name>/`，CodeBuddy 复制到 `~/.codebuddy/skills/<name>/`，OpenChamber 复制到 `~/.config/opencode/skills/<name>/`；`references/` 目录随技能整体复制。
 
 ## 生成型 runtime packs
 

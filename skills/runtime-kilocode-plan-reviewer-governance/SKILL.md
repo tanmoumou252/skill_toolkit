@@ -3,7 +3,7 @@ name: runtime-kilocode-plan-reviewer-governance
 description: Generated governed runtime pack for kilocode/plan-reviewer. Load only when RISK_TIER=GOVERNED.
 ---
 
-<!-- GENERATED from spec@d10cae38840e; do not edit -->
+<!-- GENERATED from spec@04027861c74e; do not edit -->
 
 # Plan-Reviewer SP（Kilo 计划独立复审）
 

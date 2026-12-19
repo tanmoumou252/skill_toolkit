@@ -1,4 +1,4 @@
-<!-- GENERATED from spec@d10cae38840e; do not edit -->
+<!-- GENERATED from spec@04027861c74e; do not edit -->
 
 # Runtime Bootstrap
 
@@ -6,6 +6,8 @@ RUNTIME_PROFILE=execution
 RUNTIME_PACK=skills/runtime-kilocode-execution-governance/SKILL.md
 
 先判计划/执行/Git三闸并服从宿主 AGENTS 作用域
+
+**治理文件共存**：用户级与工作区级治理文件同时在场时叠加生效、均须服从，忽略其一如未读；项目级所载坑与约束同等绑定；两者冲突以严者优先并报人类。会话开始必须先只读通读工作区根 `AGENTS.md`（若在场）；在场未读视同未读。
 
 Always-on：本计划文件本身不等于执行授权；业务改动限于计划 Files；代码修改未见红严禁开工，纯文档须有豁免理由；Git 写二次确认且受控通道恒拒；转绿后必须进入 PR-Reviewer Gate。
 

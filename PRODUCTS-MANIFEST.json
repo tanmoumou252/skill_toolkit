@@ -2,7 +2,7 @@
   "deliverables": [
     {
       "path": "package.json",
-      "sha256": "7691a4be0f8e219fe44a18e4d49a1573bfd22d649469de6a398f2e72dfecf150"
+      "sha256": "4647fbb8a54b89a208be4da8853b36d1c952bccebca6778df2ac1ed38b50fd2b"
     },
     {
       "path": "mcp/plan-governor.js",
@@ -10,7 +10,7 @@
     },
     {
       "path": "mcp/ledger-scan-core.cjs",
-      "sha256": "087045118a52dd410c8c7ff0f065c6dcf775a5a5f8cf5eec526e8751f0ebc257"
+      "sha256": "8efafe4306a260dfba81aececc61a7699f71000f7fb8126ddb7dd6ee832eb787"
     },
     {
       "path": "mcp/webui.js",
@@ -30,7 +30,7 @@
     },
     {
       "path": "skills/README.md",
-      "sha256": "db3b8fe075b121dc3952331953aed9dda6a7f2d5452ada228f9dd12ca04266a5"
+      "sha256": "d1c8377fdd63a0772a5b733481509b3999fe5521432590d4e93c8de9693c38eb"
     },
     {
       "path": "skills/git-commit-msg/references/with_gitmoji.md",
@@ -38,7 +38,7 @@
     },
     {
       "path": "skills/git-commit-msg/SKILL.md",
-      "sha256": "fc4a51bfb1f64ee669df14c71ff3ad501afee418594a316d4825e22b8f8197af"
+      "sha256": "00243592d8ab993e2cd81b444d334b26ecc8c512d0bffb5ae93496bb236b3e1e"
     },
     {
       "path": "skills/lean-readme/SKILL.md",
@@ -50,7 +50,7 @@
     },
     {
       "path": "skills/process-ledger-cleanup/SKILL.md",
-      "sha256": "f9f56e77e83b835cbf0b8a9239ff83d6abd4e018ca6636c5e801ea43f8c930ef"
+      "sha256": "167b00ee7f6245f5a045b45748d6ac5d56039e9dc7f441b4b2a640496f4ff4ca"
     },
     {
       "path": "skills/pwsh-gnu-bridge/references/encoding-exit-codes.md",
@@ -98,67 +98,83 @@
     },
     {
       "path": "skills/runtime-kilocode-execution-governance/SKILL.md",
-      "sha256": "0e125a9a24ee3631cf12c1551741b2b00760864d2b01a5275e017229f769be5c"
+      "sha256": "79ff450a59d15257a7dec9f0ad3f340d5cec45b1c51e55c6ce1f91cbd659c8c4"
     },
     {
       "path": "skills/runtime-kilocode-plan-writer-governance/SKILL.md",
-      "sha256": "82196c700b3abc53377ded61168d02e49c2fe19c974fb57edfced04cedab1c3d"
+      "sha256": "d8f408b38eba1994671adc99511e5da168d6f261147f1e59b8b0f4d6e9b8185e"
     },
     {
       "path": "skills/runtime-kilocode-plan-reviewer-governance/SKILL.md",
-      "sha256": "1c0b8e281ec2cad3e18c48e163bcf24608eedb386f2957b3ef190750e1b25430"
+      "sha256": "6298726a14afeceb7a346c47ce0534b6bb2328096d084d44094307f69d3a13f0"
     },
     {
       "path": "skills/runtime-kilocode-pr-reviewer-governance/SKILL.md",
-      "sha256": "f7dcfe3736862e9b329f516e91583c51a8eb25e6d73adf7f7c28c3cf8b81ee6c"
+      "sha256": "8a3567f2f1c2d6e41505122d74bf8d5a17c1d1a4d6477c552ab45d198d5626f8"
     },
     {
       "path": "skills/runtime-codebuddy-execution-governance/SKILL.md",
-      "sha256": "243f91275d6f0e85249f1e456c63860f421857cc805493925ba47bcec6e59157"
+      "sha256": "f76a8b4ec21e6ed425ee0f4fb8299152d733fd6e4ed3414109af4911d8993793"
     },
     {
       "path": "skills/runtime-codebuddy-plan-writer-governance/SKILL.md",
-      "sha256": "240d7baf366278fdce9488b1023b1a26997307d2eade1db30d813ddb61a7109c"
+      "sha256": "b8c5ac965837704f02d049a7bf08fb81c0da60aa545cf9f364ed62e053ff44d4"
     },
     {
       "path": "skills/runtime-codebuddy-plan-reviewer-governance/SKILL.md",
-      "sha256": "98d3be26c87e5f4549ac2ee208ea2084eff2130907d8f7a896ead2320d00d203"
+      "sha256": "fcd5f598dab1aee6d9ad28b87a77a8c8221b20c6ca95cab0a1209850b44b89eb"
     },
     {
       "path": "skills/runtime-codebuddy-pr-reviewer-governance/SKILL.md",
-      "sha256": "8e191bf88a305fc42e496e329dd061e35ffa9137ff752603608a9b1918c87afd"
+      "sha256": "385ecf9e80aa8449131d452cab4c55ffc4e93b9e2a64d4204ec0afc30e28144c"
     },
     {
       "path": "skills/runtime-zcode-execution-governance/SKILL.md",
-      "sha256": "d59a5adb86cc0a5fbd2fa178e9f7d5c23aaf294a3192b794e149fb710fa570aa"
+      "sha256": "3da3e5c22ca5948471886b16a9d09afb496acc7a015764e0fda9e0e1da7631fe"
     },
     {
       "path": "skills/runtime-zcode-plan-writer-governance/SKILL.md",
-      "sha256": "1cd6b296cdab4e9abecb69e536793bda98f40062a527846d7150004fddc53e38"
+      "sha256": "793fcfd822795ca7c6b3ee5db56c1b6e1bd12fe43dfde9c21a2712014eadc78e"
     },
     {
       "path": "skills/runtime-zcode-plan-reviewer-governance/SKILL.md",
-      "sha256": "83cc143f8351476f9c0534941e393baedafeadce2fe8c42e44e09b7fc9ce4f17"
+      "sha256": "8f118fd318cc1977291ac40478ad997264fd229b9ccf6ccecd071237e8ef0a60"
     },
     {
       "path": "skills/runtime-zcode-pr-reviewer-governance/SKILL.md",
-      "sha256": "762d7660be1aed9a53dc55ced1b10f31f46b50a39341727c04e7e736ffad8ddc"
+      "sha256": "e997829f01819a56d6ea7f1d514024af014e3ee127bed69899ae157044cff4f4"
+    },
+    {
+      "path": "skills/runtime-openchamber-execution-governance/SKILL.md",
+      "sha256": "e6d8a91919c377e391f870bdea493fb7aa6f2c2c6c885113127232d1a66a49d4"
+    },
+    {
+      "path": "skills/runtime-openchamber-plan-writer-governance/SKILL.md",
+      "sha256": "42d60df14a698fcf5c554cc3cba4d7f0584e0ccebd1dbc53036a7afdb3f435d0"
+    },
+    {
+      "path": "skills/runtime-openchamber-plan-reviewer-governance/SKILL.md",
+      "sha256": "74d7b1ffb12cb44c3f57e1d18a7eb64bd96ed7b03498ccfaf9a113db08ca3226"
+    },
+    {
+      "path": "skills/runtime-openchamber-pr-reviewer-governance/SKILL.md",
+      "sha256": "fa5cbdd7e4681f6ea141ee67a92b65efe63e4ace03ffb232058c027c86a22d9f"
     },
     {
       "path": "kilocode/AGENTS.md",
-      "sha256": "5d84d0eb8391b5fbac392b9b2450e167a86bfca016e2fddaf3dac9cde91baed0"
+      "sha256": "352b79a308586bd84f9134e42058ad81cde69e02d944c0df56276b631c5ddaa0"
     },
     {
       "path": "kilocode/agents/plan-reviewer-sp.md",
-      "sha256": "dcb39520ade0a6223b246e226c448d905a44f7cbc847d31ea82dbe77cb4fc0ce"
+      "sha256": "9e88a6d56b471ba7d23dec34a3fefe9cadfbc80e15b032d9e2f397995f6adb6d"
     },
     {
       "path": "kilocode/agents/plan-writer-sp.md",
-      "sha256": "b0151c1b8be13065784f2b8b07b9474054aa9ce6ad3b4d28ddc652adcbf22c4d"
+      "sha256": "47b70a272208810a412298eac8b362dfe95dbf298b677364580fd971562a4ad6"
     },
     {
       "path": "kilocode/agents/pr-reviewer-sp.md",
-      "sha256": "30537ba5c743f522f5e483047a344437117e80989b9c28ae268351694f0e9965"
+      "sha256": "4e53e48fe97bce73d38f4c7018311a5b9d2f6a52b5ea3f714ceeeb4021f9e1f3"
     },
     {
       "path": "kilocode/README.md",
@@ -166,7 +182,7 @@
     },
     {
       "path": "kilocode/permission-template.md",
-      "sha256": "2e0c723b130030c777a315b1a79f7f29d5153d46ceafea5b05cdf82256b1d0f1"
+      "sha256": "636585a807b870bef5aa29f9971f11f2af707594d9ec9715c8a7f68b707dd73a"
     },
     {
       "path": "kilocode/pic/原生人格.png",
@@ -178,43 +194,63 @@
     },
     {
       "path": "codebuddy/AGENTS.md",
-      "sha256": "8a32073b77fb5ea366c8a7311feed462f0f56695e7e10e8746bc931423441d30"
+      "sha256": "675329bf159af87f0dc70866685480b223995063b0fea455360211423859137b"
     },
     {
       "path": "codebuddy/agents/plan-reviewer-sp.md",
-      "sha256": "53142fc55a1dea3c9e0de0483bf73590654e43045b9af9f66a52e7185f1ca77e"
+      "sha256": "ee4b3fe9237e81cd0c5333f291062c53f986d69d8d40f04f4da2872fb6a0bf98"
     },
     {
       "path": "codebuddy/agents/plan-writer-sp.md",
-      "sha256": "53c78d3e3ad9290b37169ba29853ec6f6c2d536b33b188aee3d716bd49cee1a0"
+      "sha256": "1e674a358c7506a593faa14affd27ffe69a8302f14a6ef8897fa5ca47190c18a"
     },
     {
       "path": "codebuddy/agents/pr-reviewer-sp.md",
-      "sha256": "b24801be0834e3e029e4d25b0cb527d0b662f685206c3016d0619a72c5082cef"
+      "sha256": "549e12d9e57d8848fe5763f32ae6fad89829f8d4cd31d802ab963aa4e2898051"
     },
     {
       "path": "codebuddy/README.md",
-      "sha256": "cc0df27b7d9b40576f709fca5f92018d0ec9d963eeec4e431769c1e7a9204f63"
+      "sha256": "1441343afd2c85532e78866c070f15f4432faa960d5c5ec7552239811134aa72"
     },
     {
       "path": "zcode/AGENTS.md",
-      "sha256": "0082de16d87fd70f23f210348258ad02ded27147f82276a2997a67c81ab71fca"
+      "sha256": "9c7da84abf735306aa73cd5c5d8800083f4def24e8df35f13fd0b9782e59a962"
     },
     {
       "path": "zcode/agents/plan-reviewer-subagent-sp.md",
-      "sha256": "49182f0876d7a1225c1e46007334b37cb31c40d25ad6066174bf20b67d14c51b"
+      "sha256": "8ab1a9440cc483af1bebbe46589b8f9a376943dd3f504bedafbb73388664ab0f"
     },
     {
       "path": "zcode/agents/plan-writer-subagent-sp.md",
-      "sha256": "d4b0982b68da7dc20c2067ae965c36867260558699cfe23f2f3d9dab232ecc78"
+      "sha256": "e77e684c7066e99ac4c61da70cef124521421374c780881ef4b8193201d1b121"
     },
     {
       "path": "zcode/agents/pr-reviewer-subagent-sp.md",
-      "sha256": "2423588d00188cfc62d22f471500a18ececd2bb81df71a648142b2ea0f076cce"
+      "sha256": "d759d921c0504dfe7c559e3992def62f96b1aa8795f5a5d2f2de16da143449b2"
     },
     {
       "path": "zcode/README.md",
       "sha256": "68f0434594ff9cebaca7e8bb1831310f58d3d243f190b149522824c385ec30bb"
+    },
+    {
+      "path": "openchamber/AGENTS.md",
+      "sha256": "3107c47f008f658c61c140f3abc0a8597e7111ed70b3dfb9b84d3424c8072283"
+    },
+    {
+      "path": "openchamber/agents/plan-reviewer-subagent-sp.md",
+      "sha256": "dd87dd878238a7f9a8957f1723946ea39977cdea4637ff3da3fd4c43b95aa7e0"
+    },
+    {
+      "path": "openchamber/agents/plan-writer-sp.md",
+      "sha256": "0ce1d946c97feb8402358679acc6b4b0e038b12be470e95923264491ed91709b"
+    },
+    {
+      "path": "openchamber/agents/pr-reviewer-subagent-sp.md",
+      "sha256": "31ff02fa5cb248e69ee3bba8e5addcf5aafdf1dc0208d066950f832c0d824d86"
+    },
+    {
+      "path": "openchamber/README.md",
+      "sha256": "7c57563f703ec8a04e374d63f823031fec229fbc6d3a338ff42724a917d44769"
     },
     {
       "path": ".github/assets/badges/icon-code.svg",
@@ -350,8 +386,8 @@
     },
     {
       "path": "BRANCH-MODEL.md",
-      "sha256": "af3e39958c6e45f2dbe472088ad59a2b327b11ef546789b08b42da5ff6e55fa6"
+      "sha256": "f97e548d8a6b3e66d073ca8b79aad61453ed34cd468bc3a058eb73981c92f064"
     }
   ],
-  "timestamp": "2026-12-17T15:12:18.427Z"
+  "timestamp": "2026-12-19T02:42:19.945Z"
 }

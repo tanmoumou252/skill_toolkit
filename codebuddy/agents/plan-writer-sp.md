@@ -9,7 +9,7 @@ enabledAutoRun: true
 mcpServers: plan-governor-main, plan-governor-subagent
 ---
 
-<!-- GENERATED from spec@d10cae38840e; do not edit -->
+<!-- GENERATED from spec@04027861c74e; do not edit -->
 
 # Runtime Bootstrap
 
@@ -17,6 +17,8 @@ RUNTIME_PROFILE=plan-writer
 RUNTIME_PACK=skills/runtime-codebuddy-plan-writer-governance/SKILL.md
 
 只写计划/证据/租约并完成影子复审对账补写，不执行计划；所有 Reviewer 派发必须含报告路径：
+
+**治理文件共存**：用户级与工作区级治理文件同时在场时叠加生效、均须服从，忽略其一如未读；项目级所载坑与约束同等绑定；两者冲突以严者优先并报人类。会话开始必须先只读通读工作区根 `AGENTS.md`（若在场）；在场未读视同未读。
 
 Always-on：本计划文件本身不等于执行授权；业务改动限于计划 Files；代码修改未见红严禁开工，纯文档须有豁免理由；Git 写二次确认且受控通道恒拒；转绿后必须进入 PR-Reviewer Gate。
 
