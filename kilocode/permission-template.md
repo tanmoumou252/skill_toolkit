@@ -204,18 +204,18 @@ agent手动设置部分--目前还未完全弄清 Kilocode 权限生效的情况
    - **与公理 M2/M7 同源**：冲突性闭世界 `deny` 在启动期即裁掉 `edit`/`write` 注入——这正是历史上"子代理配 `deny` 丢 `edit` 工具"的机理，也印证主代对子代所需通道应采 `ask`/`allow` 而非 `deny`。
 10. **终端面已全量统一治理**：三份代理 frontmatter 的 `bash` 一律为 map `"*": deny`（非标量、非 ask），宿主原生 Bash 不再注入，终端命令面 100% 统一至受控 MCP 通道；原生 `edit`/`write` 同步标量 deny，落盘统一由 `write_scoped_file`/`edit_scoped_file` 按 runtime_scope 路径锁执行。
 
-## 三平台代理能力事实表
+## 四平台代理能力事实表
 
 本表是仓内配置维护参照；各平台私有键互斥由对应装载器裁决，不应复制到面向代理的运行时 skill。
 
-| 能力面 | kilocode | codebuddy | zcode |
-| --- | --- | --- | --- |
-| 权限表达键 | `permission` map（值域 allow／deny／ask／嵌套 map） | 无 permission 键 | 无 deny/ask 细粒度 |
-| 细粒度键 | `mode`、`options`、`permission`（kilocode 私有） | `model`、`agentMode`、`enabled`、`enabledAutoRun`、`mcpServers`（codebuddy 私有） | `color`、`permissionMode`、`injectAgentsMd`（zcode 私有） |
-| edit／write 键 | 顶层 `edit`/`write` 必须为标量 `deny`（map／allow 均违规） | 不存在，由 `tools` 逗号清单表达 | 不存在，由 `tools` 数组表达 |
-| bash／终端形态 | 仅嵌套 map（如 `bash: {"*": deny}`） | `tools` 清单声明 | `tools` 数组声明 |
-| 受控写通道 | writer 放行 `plan-governor-main_*scoped_file`；reviewer 放行 `plan-governor-subagent_*` | `mcpServers: plan-governor-subagent` | tools 数组按角色裁剪 |
-| 宿主终端 Git 写 | 人类执行；Agent 代执行须满足四条件门 | 同左 | 同左 |
-| AGENTS.md frontmatter | 无（治理类产物，`frontmatter: absent`） | 同左 | 同左 |
+| 能力面 | kilocode | codebuddy | zcode | openchamber |
+| --- | --- | --- | --- | --- |
+| 权限表达键 | `permission` map（值域 allow／deny／ask／嵌套 map） | 无 permission 键 | 无 deny/ask 细粒度 | `permissions` 列表（每项 `action`/`resource`/`effect`，`effect` 仅 `allow`／`deny`；`deny`＝宿主层工具不可见，未显式 deny 的 MCP 工具默认放行 allow-by-default，无 `ask`） |
+| 细粒度键 | `mode`（共享）、`options`、`permission`（kilocode 私有） | `model`、`agentMode`、`enabled`、`enabledAutoRun`、`mcpServers`（codebuddy 私有） | `color`（共享）、`permissionMode`、`injectAgentsMd`（zcode 私有） | `description`、`mode`、`color`、`permissions`（`permissions` 为 openchamber 私有） |
+| edit／write 键 | 顶层 `edit`/`write` 必须为标量 `deny`（map／allow 均违规） | 不存在，由 `tools` 逗号清单表达 | 不存在，由 `tools` 数组表达 | 由 `permissions` 列表逐项 `action: edit`／`action: write` 配 `effect: deny` 表达 |
+| bash／终端形态 | 仅嵌套 map（如 `bash: {"*": deny}`） | `tools` 清单声明 | `tools` 数组声明 | `permissions` 列表逐项 `action: shell` 配 `effect: deny`（原生 `shell` 不注入） |
+| 受控写通道 | writer 放行 `plan-governor-main_*scoped_file`；reviewer 放行 `plan-governor-subagent_*` | `mcpServers: plan-governor-subagent` | tools 数组按角色裁剪 | writer 放行 `plan-governor-main_*`；reviewer 放行 `plan-governor-subagent_*`；对侧实例通配 deny；服务端 `all` 档实例身份闸叠加执法（宿主过滤是 UX 层收敛，不是信任边界） |
+| 宿主终端 Git 写 | 人类执行；Agent 代执行须满足四条件门 | 同左 | 同左 | 同左 |
+| AGENTS.md frontmatter | 无（治理类产物，`frontmatter: absent`） | 同左 | 同左 | 同左（工作区根自动注入，用户级回退 `~/.config/opencode/AGENTS.md`） |
 
 ---

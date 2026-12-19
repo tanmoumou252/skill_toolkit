@@ -118,6 +118,49 @@ node mcp/webui.js
 }
 ```
 
+**OpenChamber 专用配置**（写入 `~/.config/opencode/opencode.json`，注意语法差异：顶级键为 `mcp`，其下为 `servers`；`command` 为数组；环境变量键名为 `environment`；须显式声明 `disabled: false`、`codemode: false` 与 `timeout`（默认请求超时仅 5 秒，须抬到 `600000`）。`mcp.servers` 条目进入原生工具面，`codemode: false` 排除出 Code Mode 目录；宿主会回写配置（provider UI 留 `.openchamber.backup`，MCP 面板迁移旧平铺键并拆 `timeout`），外部脚本写前备份、写后逐字回读。OpenChamber 无 `runtime_scope` 载体，双实例一律用 `all` 档——`all` 档以实例身份为唯一锚，主实例写计划与证据、不写 `review/` 或 `pr-review/`，子实例仅写复审报告面；`deny` 为宿主层工具不可见、未显式 `deny` 的 MCP 工具默认放行（allow-by-default），宿主过滤不替代服务端执法。完整安装与验收口径见 `openchamber/README.md`）：
+
+```json
+{
+  "mcp": {
+    "servers": {
+      "plan-governor-main": {
+        "type": "local",
+        "command": ["<node.exe 路径>", "<repo>/mcp/plan-governor.js"],
+        "environment": {
+          "MCP_ROLE": "main",
+          "MCP_WRITE_MODE": "all",
+          "MCP_GIT_BASH": "<bash 路径>/bin/bash.exe",
+          "MCP_PWSH": "<pwsh 路径>/pwsh.exe"
+        },
+        "disabled": false,
+        "codemode": false,
+        "timeout": {
+          "catalog": 600000,
+          "execution": 600000
+        }
+      },
+      "plan-governor-subagent": {
+        "type": "local",
+        "command": ["<node.exe 路径>", "<repo>/mcp/plan-governor.js"],
+        "environment": {
+          "MCP_ROLE": "subagent",
+          "MCP_WRITE_MODE": "all",
+          "MCP_GIT_BASH": "<bash 路径>/bin/bash.exe",
+          "MCP_PWSH": "<pwsh 路径>/pwsh.exe"
+        },
+        "disabled": false,
+        "codemode": false,
+        "timeout": {
+          "catalog": 600000,
+          "execution": 600000
+        }
+      }
+    }
+  }
+}
+```
+
 ## 注意事项与暗坑
 
 - `sub` 档依赖主实例和宿主传入的 `_meta.runtime_scope`；服务端不独立验证该声明，不能将其视为调用方身份凭证。`main-report-surface-denied` 两档均生效（sub 档 main 实例同样拒绝 `review/`、`pr-review/` 报告面——报告必须由 subagent 实例落盘，接线依据为 `spec/platform/zcode/manifest.json`：reviewer 子代理均绑定 subagent 实例写工具），覆盖写入、编辑和追加；sub 档子实例越面闸（`[受控写拦截]`/`[受控编辑拦截]`/`[受控追加拦截]` 文案前缀）同样覆盖写入、编辑和追加三路；宿主的注入层裁剪和 `kilo.jsonc` 放行面不在本服务控制域。
@@ -128,6 +171,8 @@ node mcp/webui.js
 - 终端分流与加固：自动探测 PortableGit 并强制排除 WSL 下的 bash.exe；引号包裹命令名词（如 `'git' diff`）会被加固闸拦截。
 - Git Bash 部署注记：Git Bash 信任闸只认标准安装位及受信根（scoop、chocolatey；MSIX/便携位须落在受信根内）；非标准安装位按设计回落 COMSPEC 并可能降级功能。生产部署应在 MCP 注册 env 显式设置 `MCP_GIT_BASH` 钉定 Git Bash 路径，避免回落漂移。
 - pwsh 部署注记：pwsh 信任闸同理只认标准安装位（MSI/WindowsApps/scoop/chocolatey）；便携或改名目录安装的 PowerShell 7 会被拒并静默回落 `powershell.exe` 5.1。非标准安装位应在 MCP 注册 env 显式设置 `MCP_PWSH` 钉定 pwsh.exe 路径。两钉路径键均为可选：指向不存在路径时静默忽略、落回自动发现链，不报错不拒命令；探测在进程启动时一次性完成，改钉后须重启宿主客户端生效。
+- `MCP_AUDIT_LOG` 写入的用户级路径固定为 `~/.config/kilo/governor-audit.jsonl`；策略文件固定为 `~/.config/kilo/governor-policy.json`（所有宿主含 OpenChamber 共用），勿在其中写 `"*"` 通配规则。宿主层 `deny` 的尝试从未到达服务端，不会出现在服务端审计日志中（审计盲区）。
+- 跨宿主策略叠加面：策略文件与密钥固定于 `~/.config/kilo/`，任何宿主（含 OpenChamber）拉起的 MCP 进程都会加载同一份策略；`customAllow` 中 `"*"` 会匹配所有非 Git 命令（`echo`/`node --version`/`ver`/`dir` 等非 Git 灰区放行，实质改变「灰区恒拒」契约），`customDeny` 中 `"*"` 会拒绝所有命令；Git 面不受策略扩张（`git remote -v` 仍被 `[Git只读闸拦截]`），不得混入仅针对单一宿主的通配规则。
 - 真实审计与隐私：需注入 `"MCP_AUDIT_LOG": "1"` 并重启宿主客户端；流水落 `~/.config/kilo/governor-audit.jsonl`，记录 stdout 前 400 字符。
 - WebUI 安全边界：仅绑定 127.0.0.1 并强制校验 Host；受控终端【模拟执行】为纯前端模拟，不产生实际审计流水。
 - T 盘沙箱：通过 `subst T:` 提供临时实验环境，仅为防工作区误伤的工作目录，非对抗性内核隔离；命令含展开构造或销毁指令时整体拦截。

@@ -1,6 +1,6 @@
-// checks/build-agents.mjs — 三端产物生成器与新鲜度闸（编译产物模型第二期）。
+// checks/build-agents.mjs — 四端产物生成器与新鲜度闸（编译产物模型第二期）。
 // 分层：build/diffProducts/unknownPlatformDirs/specHash 纯函数不读盘（selftest 合成 golden 驱动）；loadSpec/checkFreshness/CLI 读盘。
-// 红线（build-output-path-locked）：输出路径锁死 PLATFORMS 三平台目录内相对路径，manifest 文件名映射不得逃逸；
+// 红线（build-output-path-locked）：输出路径锁死 PLATFORMS 四平台目录内相对路径，manifest 文件名映射不得逃逸；
 //   反斜杠分隔符先归一为正斜杠再判定，杜绝 Windows fs 层按反斜杠解析逃逸平台目录。
 // 红线（build-no-anchor-swallow）：插槽替换后逐条校验 expect 命中该路径的条款锚文本仍在，吞锚即抛错拒产。
 //   校验域仅 CLAUSES；GATES（无 text 字段，见 registry 的 GATES 登记表）由 run.mjs 既有 gate 闸承担，
@@ -164,11 +164,11 @@ function assertProductStructure(text, outPath, segments) {
   }
 }
 
-// 主值形态锁定不变；新增 zcode 用户级回退段（~/.zcode/skills/... 仅 zcode 平台允许，双路径回退禁第三路径）。
+// 主值形态锁定不变；新增 zcode / openchamber 用户级回退段（~/.zcode/skills/... 仅 zcode、~/.config/opencode/skills/... 仅 openchamber，双路径回退禁第三路径）。
 // 收紧该白名单须同步 build-runtime-pack-path-locked 断言与 runtime-pack-path-mismatch 不变式期望。
 // 核对结论：codebuddy 用户级回退串（~/.codebuddy/skills/）仅存在于 platformLoaders 文案（loader/toolTable 正文），
 // 不是产物路径——runtimePackPath 对 codebuddy 仍恒返仓库级 skills/runtime-codebuddy-*，故本正则无需增段。
-const RUNTIME_PACK_PATH_RE = /^(?:skills\/runtime-(kilocode|codebuddy|zcode)-(execution|plan-writer|plan-reviewer|pr-reviewer)-governance\/SKILL\.md|~\/\.zcode\/skills\/runtime-zcode-(execution|plan-writer|plan-reviewer|pr-reviewer)-governance\/SKILL\.md)$/;
+const RUNTIME_PACK_PATH_RE = /^(?:skills\/runtime-(kilocode|codebuddy|zcode|openchamber)-(execution|plan-writer|plan-reviewer|pr-reviewer)-governance\/SKILL\.md|~\/\.zcode\/skills\/runtime-zcode-(execution|plan-writer|plan-reviewer|pr-reviewer)-governance\/SKILL\.md|~\/\.config\/opencode\/skills\/runtime-openchamber-(execution|plan-writer|plan-reviewer|pr-reviewer)-governance\/SKILL\.md)$/;
 export function resolveRuntimePackPath(platform, profile) {
   let p;
   try { p = runtimePackPath(platform, profile); }
@@ -301,6 +301,7 @@ export function build(spec, profiles, clauses = CLAUSES, generatedMark = GENERAT
         runtime_pack_name: packName,
         platform_loader: loader,
         role_contract: ROLE_CONTRACTS[profileId] || '',
+        platform_constraints: (f.slots && typeof f.slots.platform_constraints === 'string') ? f.slots.platform_constraints : '',
         schema_risk_basis: slots['schema.risk.basisFormat'],
         checklist_count: String(schema.runtimeProfiles[profileId].checklistCount),
       };
@@ -393,7 +394,7 @@ export function loadSpec(root) {
   try { blockEntries = fs.readdirSync(blocksDir); }
   catch (e) {
     if (e && e.code === 'ENOENT' && dirStat === null) {
-      // 1310：空根早退前先探测平台 manifest——三份 spec/platform/*/manifest.json 在场而 spec/blocks
+      // 1310：空根早退前先探测平台 manifest——四份 spec/platform/*/manifest.json 在场而 spec/blocks
       //   缺失＝spec 树不完整（早退先于下方 manifest 存在性循环，旧行为假绿）→ loadSpec: 前缀拒产；
       //   manifest 也不在场才是「生成流程未启用」，保持空根行为。
       const mfPresent = PLATFORMS.filter((p) => fs.existsSync(path.join(root, 'spec', 'platform', p, 'manifest.json')));

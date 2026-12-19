@@ -116,9 +116,9 @@ check('build-product-path-case-collision-rejected', caseCollisionRejected);
 // 触发域：spec/platform/*/manifest.json 全部 JSON 字符串值；该序列只能源于源码 \\n 双重转义，
 //   渲染产物会带出字面 \n 残留且 build --check 因 spec/产物同源一致结构性漏检（回归锚：
 //   kilocode 平台【主动退出】条款）。期望值由契约推导（本仓无任何 slot 散文合法携带字面 \n），
-//   非抄录现状；正例＝修复后三平台零命中，反例＝守卫误报面为空由全量值域遍历保证。
+//   非抄录现状；正例＝修复后四平台零命中，反例＝守卫误报面为空由全量值域遍历保证。
 const manifestDoubleEscape = [];
-for (const plat of ['kilocode', 'codebuddy', 'zcode']) {
+for (const plat of ['kilocode', 'codebuddy', 'zcode', 'openchamber']) {
   const raw = fs.readFileSync(new URL('../spec/platform/' + plat + '/manifest.json', import.meta.url), 'utf8');
   const walk = (v) => {
     if (typeof v === 'string') { if (v.includes('\\n')) manifestDoubleEscape.push(plat + ': ' + v.slice(0, 60)); }
@@ -399,7 +399,8 @@ if (typeof fs.constants.O_NOFOLLOW === 'number' && fs.constants.O_NOFOLLOW > 0) 
     for (const output of [
       'skills/runtime-codebuddy-pr-reviewer-governance/SKILL.md',
       'skills/runtime-kilocode-pr-reviewer-governance/SKILL.md',
-      'skills/runtime-zcode-pr-reviewer-governance/SKILL.md'
+      'skills/runtime-zcode-pr-reviewer-governance/SKILL.md',
+      'skills/runtime-openchamber-pr-reviewer-governance/SKILL.md'
     ]) {
       const text = fs.readFileSync(path.join(selftestRoot, output), 'utf8');
       assert.ok(!text.includes('唯一结构化放行通道'), output + ' must not advertise a release channel');
@@ -421,6 +422,10 @@ if (typeof fs.constants.O_NOFOLLOW === 'number' && fs.constants.O_NOFOLLOW > 0) 
       { output: 'zcode/agents/plan-writer-subagent-sp.md', profile: 'plan-writer' },
       { output: 'zcode/agents/plan-reviewer-subagent-sp.md', profile: 'plan-reviewer' },
       { output: 'zcode/agents/pr-reviewer-subagent-sp.md', profile: 'pr-reviewer' },
+      { output: 'openchamber/AGENTS.md', profile: 'execution' },
+      { output: 'openchamber/agents/plan-writer-sp.md', profile: 'plan-writer' },
+      { output: 'openchamber/agents/plan-reviewer-subagent-sp.md', profile: 'plan-reviewer' },
+      { output: 'openchamber/agents/pr-reviewer-subagent-sp.md', profile: 'pr-reviewer' },
     ];
     for (const { output, profile } of entries) {
       const text = fs.readFileSync(path.join(selftestRoot, output), 'utf8');

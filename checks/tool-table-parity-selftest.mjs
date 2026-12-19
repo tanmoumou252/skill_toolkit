@@ -196,7 +196,7 @@ check('tool-parity-role-parse-union-equivalence',
   && parseAgentToolSurface('permission:\n  plan-governor-main_exec_guarded_command: deny\n  plan-governor-subagent_ledger_scan: ask', 'kilocode').size === 2,
   JSON.stringify({ main: [...roleUnion.main], sub: [...roleUnion.subagent] }));
 
-// 角色键数单源化：真实三端 manifest 分面键数由 buildSurfaces 推导（与 selftest 的模板
+// 角色键数单源化：真实四端 manifest 分面键数由 buildSurfaces 推导（与 selftest 的模板
 //   文本十/八断言并行双岗；任一漂移即红，迫使有意同步更新期望值并登记理由）。
 //   zcode 两份 Reviewer 的写工具由 main 实例改绑 subagent 实例（write/edit/append），
 //   subagent 分面由 1（仅 exec_guarded_command）增至 4，main 分面维持 10——服务端复审面闸收窄，
@@ -211,12 +211,15 @@ const realSurfaces = loadParity();
 const realFacets = realSurfaces.surfaces && realSurfaces.surfaces.facets;
 check('tool-parity-role-facets-real-manifest',
   !!realFacets && realFacets.kilocode.main.size === 10 && realFacets.kilocode.subagent.size === 8
-  && realFacets.zcode.main.size === 10 && realFacets.zcode.subagent.size === 8,
+  && realFacets.zcode.main.size === 10 && realFacets.zcode.subagent.size === 8
+  && realFacets.openchamber.main.size === 10 && realFacets.openchamber.subagent.size === 8,
   JSON.stringify({
     kiloMain: realFacets ? realFacets.kilocode.main.size : -1,
     kiloSub: realFacets ? realFacets.kilocode.subagent.size : -1,
     zcodeMain: realFacets ? realFacets.zcode.main.size : -1,
     zcodeSub: realFacets ? realFacets.zcode.subagent.size : -1,
+    openchamberMain: realFacets ? realFacets.openchamber.main.size : -1,
+    openchamberSub: realFacets ? realFacets.openchamber.subagent.size : -1,
   }));
 
 // —— 新夹具（期望值由行为契约推导，不抄录实现；红五项＋出生绿守卫两项） ——
@@ -622,6 +625,74 @@ check('tool-parity-permission-block-comment-not-terminating', (() => {
   check('tool-parity-extract-regex-bracket-closing-not-early',
     !err && Array.isArray(names) && names.includes('first_tool') && names.includes('second_tool'),
     JSON.stringify({ names, err: err && String(err.message || err) }));
+}
+
+// —— OpenChamber permissions 方言 ——
+{
+  const ocText = [
+    'description: x',
+    'mode: subagent',
+    'permissions:',
+    '  - action: shell',
+    '    resource: "*"',
+    '    effect: deny',
+    '  - action: plan-governor-main_exec_guarded_command',
+    '    resource: "*"',
+    '    effect: allow',
+    '  - action: plan-governor-subagent_ledger_scan',
+    '    resource: "*"',
+    '    effect: allow',
+    '  - action: plan-governor-subagent_*',
+    '    resource: "*"',
+    '    effect: deny',
+  ].join('\n');
+  const oc = parseAgentToolSurfaceByRole(ocText, 'openchamber');
+  check('tool-parity-openchamber-exact-actions-parsed',
+    oc.main.has('exec_guarded_command') && oc.subagent.has('ledger_scan') && oc.main.size === 1 && oc.subagent.size === 1,
+    JSON.stringify({ main: [...oc.main], sub: [...oc.subagent] }));
+  check('tool-parity-openchamber-wildcard-not-counted', !oc.main.has('*') && !oc.subagent.has('*'));
+  const ocEmpty = parseAgentToolSurfaceByRole('description: no permissions block\n', 'openchamber');
+  check('tool-parity-openchamber-missing-block-empty-surface', ocEmpty.main.size === 0 && ocEmpty.subagent.size === 0);
+  const ocProse = parseAgentToolSurfaceByRole('description: "plan-governor-main_ghost_tool"\npermissions:\n  - action: plan-governor-main_exec_guarded_command\n    resource: "*"\n    effect: allow\n', 'openchamber');
+  check('tool-parity-openchamber-description-prose-not-counted', ocProse.main.has('exec_guarded_command') && !ocProse.main.has('ghost_tool'));
+  const ocThrows = (text) => { try { parseAgentToolSurfaceByRole(text, 'openchamber'); return null; } catch (e) { return String((e && e.message) || e); } };
+  const badPrefix = ocThrows('permissions:\n  - action: bad_plan-governor-main_write_scoped_file\n    effect: allow\n');
+  const badEmpty = ocThrows('permissions:\n  - action: plan-governor-main_\n    effect: allow\n');
+  const badWildcard = ocThrows('permissions:\n  - action: plan-governor-main_*_ghost\n    effect: allow\n');
+  check('tool-parity-openchamber-malformed-token-fail-loud',
+    [badPrefix, badEmpty, badWildcard].every((e) => e && e.includes('tool-parity-openchamber-malformed-token')),
+    JSON.stringify([badPrefix, badEmpty, badWildcard]));
+  const ocBuilt = buildSurfaces(
+    { files: [{ frontmatter: 'permission:\n  plan-governor-main_exec_guarded_command: deny\n' }] },
+    { files: [{ tools: 'tools: [mcp__plan-governor-subagent__ledger_scan]' }] },
+    { files: [
+      { output: 'AGENTS.md' },
+      { frontmatter: 'description: x\npermissions:\n  - action: plan-governor-main_exec_guarded_command\n    resource: "*"\n    effect: allow\n' },
+      { frontmatter: 'description: y\npermissions:\n  - action: plan-governor-subagent_write_scoped_file\n    resource: "*"\n    effect: allow\n  - action: plan-governor-main_*\n    resource: "*"\n    effect: deny\n' },
+    ] },
+  );
+  check('tool-parity-build-surfaces-openchamber-source-isolated',
+    ocBuilt.openchamber.has('exec_guarded_command') && ocBuilt.openchamber.has('write_scoped_file')
+      && !ocBuilt.openchamber.has('ledger_scan')
+      && ocBuilt.facets.openchamber.main.size === 1 && ocBuilt.facets.openchamber.subagent.size === 1
+      && !ocBuilt.kilocode.has('write_scoped_file') && !ocBuilt.zcode.has('write_scoped_file'));
+  const ocServer = ['exec_guarded_command', 'write_scoped_file'];
+  const ocMiss = checkParity({ serverTools: ocServer, surfaces: { kilocode: new Set(ocServer), zcode: new Set(ocServer), openchamber: new Set(['exec_guarded_command']) } });
+  check('tool-parity-surfaces-branch-missing-openchamber',
+    ocMiss.violations.some((v) => v.id === 'tool-parity-openchamber-missing' && v.tool === 'write_scoped_file'), JSON.stringify(ocMiss.violations));
+  const ocUnknown = checkParity({ serverTools: ocServer, surfaces: { kilocode: new Set(ocServer), zcode: new Set(ocServer), openchamber: new Set([...ocServer, 'ghost_tool']) } });
+  check('tool-parity-surfaces-branch-unknown-openchamber',
+    ocUnknown.violations.some((v) => v.id === 'tool-parity-openchamber-unknown' && v.tool === 'ghost_tool'), JSON.stringify(ocUnknown.violations));
+  const ocAbsent = checkParity({ serverTools: ocServer, surfaces: { kilocode: new Set(ocServer), zcode: new Set(ocServer) } });
+  check('tool-parity-surfaces-branch-openchamber-key-absent-not-red', ocAbsent.violations.length === 0, JSON.stringify(ocAbsent.violations));
+  const ocLegacyAbsent = checkParity({ serverTools: ocServer, kilocodeSurface: new Set(ocServer), zcodeSurface: new Set(ocServer) });
+  check('tool-parity-legacy-openchamber-surface-optional', ocLegacyAbsent.violations.length === 0, JSON.stringify(ocLegacyAbsent.violations));
+  const ocLegacyPresent = checkParity({ serverTools: ocServer, kilocodeSurface: new Set(ocServer), zcodeSurface: new Set(ocServer), openchamberSurface: new Set(['exec_guarded_command']) });
+  check('tool-parity-legacy-openchamber-surface-checked-when-present',
+    ocLegacyPresent.violations.some((v) => v.id === 'tool-parity-openchamber-missing' && v.tool === 'write_scoped_file'), JSON.stringify(ocLegacyPresent.violations));
+  const realParity = loadParity();
+  const realViolations = checkParity(realParity).violations;
+  check('tool-parity-real-four-platform-zero-violations', realViolations.length === 0, JSON.stringify(realViolations));
 }
 
 console.log(failures === 0 ? 'TOOL-TABLE-PARITY-SELFTEST ALL OK' : 'TOOL-TABLE-PARITY-SELFTEST FAILURES=' + failures);

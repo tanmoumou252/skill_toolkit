@@ -19,7 +19,7 @@ CodeBuddy 平台 SuperPower 计划工程三代理：主编排器与双独立复�
 
 ## 生效方式
 
-将本目录的 `AGENTS.md` 和 `agents/` 复制到 `~/.codebuddy/`；将仓库根目录 `skills/` 下四个 `runtime-codebuddy-` 开头的运行包目录完整复制到 `~/.codebuddy/skills/`，保留各包内的 `SKILL.md`。其他技能按需安装。三端路径见[根 README 的「生效方式」](../README.md#生效方式)，MCP 双实例注册见 [MCP 说明](../mcp/README.md)。
+将本目录的 `AGENTS.md` 和 `agents/` 复制到 `~/.codebuddy/`；将仓库根目录 `skills/` 下四个 `runtime-codebuddy-` 开头的运行包目录完整复制到 `~/.codebuddy/skills/`，保留各包内的 `SKILL.md`。其他技能按需安装。各端路径见[根 README 的「生效方式」](../README.md#生效方式)，MCP 双实例注册见 [MCP 说明](../mcp/README.md)。
 
 注意：本目录的 `AGENTS.md` 与 `agents/` 下文件为编译产物（由 `node checks/build-agents.mjs` 从 `spec/blocks/` 与 `spec/platform/*/manifest.json` 生成，头部带 GENERATED 版本戳）；修改必须改 `spec/` 后重生成，不得直改本仓产物。
 

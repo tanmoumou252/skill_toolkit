@@ -1,5 +1,5 @@
 // checks/branch-parity.mjs — 二象漂移对账闸（dev 生成器支 vs products 产物支）。
-// 逐路径比 blob：生成 24 件 + 21 badges + MCP 运行时 + 手写 skills + .github/scripts(5) 要求逐字节相同；
+// 逐路径比 blob：生成 32 件 + 21 badges + MCP 运行时 + 手写 skills + .github/scripts(5) 要求逐字节相同；
 // 允许差异白名单（README/.gitignore/根AGENTS/mcp/README/.coderabbit.yaml/PRODUCTS-MANIFEST）本应不同；
 // products 支禁带生成器专用面（checks/spec/mcp/tests/dev-only 工作流与脚本）。
 // 纯函数式（吃 root 目录字符串，不假设仓库根），故 selftest 可用合成两分支夹具驱动。
@@ -28,6 +28,7 @@ export const CODERABBIT_MAIN_FORBIDDEN_FILTERS = [
   '!kilocode/**',
   '!codebuddy/**',
   '!zcode/**',
+  '!openchamber/**',
   '!skills/runtime-*/**',
 ];
 
@@ -42,9 +43,11 @@ export const CODERABBIT_DELIVERABLE_SAMPLES = [
   'kilocode/AGENTS.md', 'kilocode/README.md', 'kilocode/agents/plan-writer-sp.md',
   'codebuddy/AGENTS.md', 'codebuddy/README.md', 'codebuddy/agents/plan-writer-sp.md',
   'zcode/AGENTS.md', 'zcode/README.md', 'zcode/agents/plan-writer-sp.md',
+  'openchamber/AGENTS.md', 'openchamber/README.md', 'openchamber/agents/plan-writer-sp.md',
   'skills/runtime-kilocode-execution-governance/SKILL.md',
   'skills/runtime-codebuddy-execution-governance/SKILL.md',
   'skills/runtime-zcode-execution-governance/SKILL.md',
+  'skills/runtime-openchamber-execution-governance/SKILL.md',
   'skills/lean-readme/SKILL.md',
   '.github/scripts/auto-fill-pr.mjs',
   'mcp/plan-governor.js',

@@ -1,17 +1,17 @@
 // reviewer-checklist-parity.mjs — reviewer 清单条目数双写漂移对账闸（零依赖，ESM）。
 // 单一事实源：agent 页 bootstrap 句「逐条执行 N 项事实核查」来自共享 bootstrap 令牌（schema checklistCount），
 //   pack 清单头「N 条…核查（」来自平台 manifest g20/g12 文案；两者由不同源写入，须机械对账防漂移。
-// 触发域：三端 × {plan-reviewer, pr-reviewer} 共 6 组；execution/plan-writer 无清单头，不在域内。
+// 触发域：四端 × {plan-reviewer, pr-reviewer} 共 8 组；execution/plan-writer 无清单头，不在域内。
 // 不该触发域：清单头声明数 vs 实际枚举项数一致性（另一不变量，本闸不判）；agent==pack 但同错不判。
 // 退化语义：任一侧计数抽取不到（产物损坏）→ violation，不可静默通过；装载失败抛错由 run.mjs 归 load-fault。
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { runtimePackPath } from './governance-schema.mjs';
+import { PLATFORMS } from './registry.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(HERE, '..');
-const PLATFORMS = ['kilocode', 'codebuddy', 'zcode'];
 const REVIEWER_PROFILES = ['plan-reviewer', 'pr-reviewer'];
 
 // agent 页计数锚：共享 bootstrap 唯一形态「逐条执行 N 项事实核查」。
@@ -32,7 +32,7 @@ export function extractChecklistCount(text, side) {
 
 function agentPath(platform, profile) {
   // 文件名方言由 manifest 的 file.output 派生（与 build 同源，防 sp / subagent-sp 漂移）。
-  return platform + '/agents/' + profile + (platform === 'zcode' ? '-subagent' : '') + '-sp.md';
+  return platform + '/agents/' + profile + (platform === 'zcode' || platform === 'openchamber' ? '-subagent' : '') + '-sp.md';
 }
 
 function packPathFor(platform, profile) {
@@ -93,9 +93,10 @@ export function loadReviewerChecklistParity(root = ROOT) {
 const isMain = process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href;
 if (isMain) {
   try {
-    const result = checkReviewerChecklistParity(loadReviewerChecklistParity());
+    const entries = loadReviewerChecklistParity();
+    const result = checkReviewerChecklistParity(entries);
     for (const v of result.violations) console.log(`FAIL ${v.id} :: ${v.path} :: ${v.msg}`);
-    if (result.violations.length === 0) console.log('REVIEWER-CHECKLIST-PARITY ALL OK (6 entries)');
+    if (result.violations.length === 0) console.log('REVIEWER-CHECKLIST-PARITY ALL OK (' + entries.length + ' entries)');
     else console.log('REVIEWER-CHECKLIST-PARITY FAILURES=' + result.violations.length);
     process.exit(result.violations.length === 0 ? 0 : 1);
   } catch (err) {

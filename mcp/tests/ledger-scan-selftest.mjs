@@ -100,6 +100,21 @@ check('ledger-scan-cumulative-clean-range-no-hit', () => {
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
+check('ledger-scan-probe-and-machine-state-high-rules', () => {
+  const dir = tmpRepo();
+  try {
+    // 过程残留两形态必须高置信命中；器械专名与「本机路径」类合法词必须静默（窄化模式防误伤夹具）。
+    fs.writeFileSync(path.join(dir, 'note.md'), '宿主行为以探针 P3 实测为准\n探针组：P1 封死\n本机已经禁用官方代理\n沙箱探针回执正常\n本机路径解析正常\n', 'utf8');
+    const params = core.normalizeParams({ reviewMode: 'single', scanMode: 'fine', scopeDirs: ['.'], domainWords: [], selfReferenceMode: 'external' }, dir);
+    const scan = core.scanLedger({ workspace: dir, params });
+    const note = scan.hits.filter((h) => h.file === 'note.md');
+    assert.ok(note.some((h) => h.matched_rule === 'probe-ref' && h.confidence === 'high'), 'probe residue must be high: ' + JSON.stringify(note));
+    assert.ok(note.some((h) => h.matched_rule === 'local-machine-ref' && h.confidence === 'high'), 'machine-state residue must be high: ' + JSON.stringify(note));
+    assert.ok(!note.some((h) => h.snippet.includes('沙箱探针回执')), 'harness term must stay silent: ' + JSON.stringify(note));
+    assert.ok(!note.some((h) => h.snippet.includes('本机路径')), 'plain phrase must stay silent: ' + JSON.stringify(note));
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
 check('ledger-scan-git-grep-nul-handles-colon-path', () => {
   const dir = tmpRepo();
   try {

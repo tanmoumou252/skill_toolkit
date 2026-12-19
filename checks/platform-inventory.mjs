@@ -1,4 +1,4 @@
-// 平台清点器（编译产物模型第一期）：对三平台代理规程文档做机械差异清点，产出结构化差异报告。
+// 平台清点器（编译产物模型第一期）：对已登记平台代理规程文档做机械差异清点，产出结构化差异报告。
 // 设计定位：清点观测工具，非执法闸——本文件不进 ENFORCEMENT_FILES（对账面收编属后续期生成器/陈旧性闸的义务）。
 // 架构：纯函数核心（收文件集参数，可被 selftest 以合成文件集驱动，不读磁盘）+ CLI 薄壳（读真实磁盘、写报告）。
 // 对齐语义：对齐单元 = registry 条款锚（CLAUSES/DERIVED_CLAUSES 的锚文本即条款身份）；
@@ -132,7 +132,7 @@ function fencedSegments(text) {
 
 // 纯函数：files = [{ path, text }]，clauses 缺省 = CLAUSES ∪ DERIVED_CLAUSES（仅取 {id, text}）。
 // 五差异面：anchorSet（锚集差 + 重复锚）/ frontmatter（键级）/ sections（同锚正文块跨端比对）/
-// fences（围栏内内容，独立归面）/ unanchored（无锚残留段）。空差异面是合法输出（三端已一致）。
+// fences（围栏内内容，独立归面）/ unanchored（无锚残留段）。空差异面是合法输出（四端已一致）。
 export function inventory(files, clauses) {
   const clauseList = (clauses || [...CLAUSES, ...DERIVED_CLAUSES]).map((c) => ({ id: c.id, text: c.text }));
   const anchorSet = { perFile: {}, diffs: [] };
@@ -273,7 +273,7 @@ export function inventory(files, clauses) {
     if (idxs.length < 2) continue;
     const refSegs = fencedSegments(files[idxs[0]].text);
     // 围栏计数不等的语义：每个计数 ≠ 参照端的文件各计一条差异
-    //（不按缺失槽位逐条计——「三端围栏数不等」本身是一个组级信号，逐对展开会放大计数）。
+    //（不按缺失槽位逐条计——「各端围栏数不等」本身是一个组级信号，逐对展开会放大计数）。
     for (let k = 1; k < idxs.length; k++) {
       const segs = fencedSegments(files[idxs[k]].text);
       if (segs.length !== refSegs.length) {
@@ -352,14 +352,14 @@ function readGovernanceFileSafely(root, relSegments, missingMessage) {
   } finally { fs.closeSync(fd); }
 }
 
-// 三端文件集收集：任一已登记平台缺 AGENTS.md ⇒ 结构化抛错拒清点（fail-loud，拒绝静默跳过）；
+// 平台文件集收集（按 PLATFORMS）：任一已登记平台缺 AGENTS.md ⇒ 结构化抛错拒清点（fail-loud，拒绝静默跳过）；
 // agents/ 子目录缺失保持既有容忍（只清点 AGENTS.md）。
 export function collectPlatformFiles(root) {
   const files = [];
   for (const platform of PLATFORMS) {
     const gov = path.join(root, platform, 'AGENTS.md');
     if (!fs.existsSync(gov)) {
-      throw new Error('PLATFORM-INVENTORY FAIL 缺少平台治理文件 ' + platform + '/AGENTS.md（三端清点要求三份治理文件齐备，拒绝静默跳过）');
+      throw new Error('PLATFORM-INVENTORY FAIL 缺少平台治理文件 ' + platform + '/AGENTS.md（已登记平台清点要求各平台治理文件齐备，拒绝静默跳过）');
     }
     const agentsDir = path.join(root, platform, 'agents');
     for (const name of ['AGENTS.md', ...(fs.existsSync(agentsDir) ? fs.readdirSync(agentsDir).filter((f) => f.endsWith('.md')).sort().map((f) => 'agents/' + f) : [])]) {
@@ -455,7 +455,7 @@ function mdEscape(s) {
 
 function renderMarkdown(result) {
   const lines = [];
-  lines.push('# 三端平台差异清点报告（机械清点，未裁决）');
+  lines.push('# 多端平台差异清点报告（机械清点，未裁决）');
   lines.push('');
   lines.push(`- 覆盖文件：${result.files.length} 份`);
   lines.push(`- 差异计数：anchorSet=${result.anchorSet.diffs.length} / frontmatter=${result.frontmatter.diffs.length} / sections=${result.sections.diffs.length} / fences=${result.fences.diffs.length} / unanchored=${result.unanchored.diffs.length}`);

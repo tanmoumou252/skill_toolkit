@@ -1601,4 +1601,19 @@ if (typeof pubMod.projectPackageBytes === 'function') {
   } finally { fs.rmSync(dev, { recursive: true, force: true }); fs.rmSync(base, { recursive: true, force: true }); }
 }
 
+// 41) 交付集包含 OpenChamber 四运行包、入口与 README（交付面同步）。
+{
+  const { DELIVERABLES } = await import('./publish-products.mjs');
+  const required = [
+    'skills/runtime-openchamber-execution-governance/',
+    'skills/runtime-openchamber-plan-writer-governance/',
+    'skills/runtime-openchamber-plan-reviewer-governance/',
+    'skills/runtime-openchamber-pr-reviewer-governance/',
+    'openchamber/AGENTS.md',
+    'openchamber/agents/',
+    'openchamber/README.md',
+  ];
+  check('publish-deliverables-includes-openchamber', required.every((d) => DELIVERABLES.includes(d)), required.filter((d) => !DELIVERABLES.includes(d)).join(','));
+}
+
 process.exit(failures === 0 ? 0 : 1);

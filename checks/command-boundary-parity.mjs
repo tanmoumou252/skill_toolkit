@@ -396,9 +396,13 @@ export function loadCommandBoundaryParity(root = DEFAULT_ROOT, options = {}) {
     'zcode/agents/plan-writer-subagent-sp.md',
     'zcode/agents/plan-reviewer-subagent-sp.md',
     'zcode/agents/pr-reviewer-subagent-sp.md',
+    'openchamber/AGENTS.md',
+    'openchamber/agents/plan-writer-sp.md',
+    'openchamber/agents/plan-reviewer-subagent-sp.md',
+    'openchamber/agents/pr-reviewer-subagent-sp.md',
   ];
   const runtimePackPaths = [];
-  for (const platform of ['kilocode', 'codebuddy', 'zcode']) {
+  for (const platform of ['kilocode', 'codebuddy', 'zcode', 'openchamber']) {
     for (const role of ['plan-writer', 'plan-reviewer', 'pr-reviewer', 'execution']) {
       runtimePackPaths.push(`skills/runtime-${platform}-${role}-governance/SKILL.md`);
     }

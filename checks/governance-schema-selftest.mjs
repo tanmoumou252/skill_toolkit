@@ -127,6 +127,10 @@ let pathEscaped = false;
 try { runtimePackPath('../evil', 'execution'); pathEscaped = true; } catch { /* expected fail-closed */ }
 check('schema-runtime-path-canonical', (() => { try { return runtimePackPath('kilocode', 'plan-writer') === 'skills/runtime-kilocode-plan-writer-governance/SKILL.md'; } catch { return false; } })());
 check('schema-runtime-path-escape-rejected', !pathEscaped);
+check('schema-openchamber-loader-and-tool-invocation',
+  !!schema && typeof schema.platformLoaders.openchamber === 'string'
+    && schema.platformLoaders.openchamber.includes('~/.config/opencode/skills')
+    && schema.toolInvocation.openchamber === 'plan-governor-<instance>_<tool>');
 check('schema-derive-risk-basis-roundtrip', (() => {
   try {
     const d = deriveRiskBasis({ files: 3, codeOrConfig: false, enforcementOrSecurity: false, externalSideEffect: false, crossModule: false }, schema);

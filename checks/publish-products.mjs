@@ -13,7 +13,7 @@ import { fileURLToPath } from 'node:url';
 // 不在本列的「二象分歧文件」由 main 侧单独维护（本应不同，见 branch-parity ALLOW_DIFF）：
 //   - PRODUCTS-MANIFEST.json：投影产生的 provenance（由 publish 写出），非从 dev 复制；
 //   - .gitignore：products worktree 的 main 版由 bootstrap 单独落位（禁被投影覆盖）；
-//   - .coderabbit.yaml：main 侧副本须删 4 条屏蔽交付面的 path_filters（≠ dev 版），单独维护；
+//   - .coderabbit.yaml：main 侧副本须删 5 条屏蔽交付面的 path_filters（≠ dev 版），单独维护；
 //   - 根 AGENTS.md：dev-only，不进 main（非交付物）；
 //   - README.md / mcp/README.md：二象分歧文件，main 侧独立维护，不参与默认投影与摘要清单
 //     （与 branch-parity ALLOW_DIFF 一致）。
@@ -52,6 +52,10 @@ export const DELIVERABLES = [
   'skills/runtime-zcode-plan-writer-governance/',
   'skills/runtime-zcode-plan-reviewer-governance/',
   'skills/runtime-zcode-pr-reviewer-governance/',
+  'skills/runtime-openchamber-execution-governance/',
+  'skills/runtime-openchamber-plan-writer-governance/',
+  'skills/runtime-openchamber-plan-reviewer-governance/',
+  'skills/runtime-openchamber-pr-reviewer-governance/',
   'kilocode/AGENTS.md',
   'kilocode/agents/',
   'kilocode/README.md',
@@ -63,6 +67,9 @@ export const DELIVERABLES = [
   'zcode/AGENTS.md',
   'zcode/agents/',
   'zcode/README.md',
+  'openchamber/AGENTS.md',
+  'openchamber/agents/',
+  'openchamber/README.md',
   '.github/assets/badges/',
   '.github/workflows/auto-fill-pr.yml',
   '.github/workflows/bot-review-labeler.yml',

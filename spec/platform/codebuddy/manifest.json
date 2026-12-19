@@ -13,7 +13,8 @@
         "delivery_gate_lead": "Once business changes turn green and pass static checks, reporting completion to the user verbally is forbidden;",
         "law3_tracks": "   - **轨道 A（有 `task` 工具）**：本回合调用 `task` 分派 `pr-reviewer-sp` 发起审查（本客户端 `task` 参数名 `subagent_name`，值仅 `plan-reviewer-sp` / `pr-reviewer-sp` / `code-explorer`，**无** `subagent_type`），**逐字取用主计划步骤 N 已固化的完整派发串**——不得自行改写、不得残留任何待填形态（orchestrator lease carrier=plan-writer-sp.md；direct-dispatch header 用 CodeBuddy 方言）；\n   - **轨道 B（无 `task` 工具，降级）**：受控终端运行只读 `git status --short -uall`、`git diff` 与 `git diff --cached`、复跑自检、未跟踪文件内容须逐一读取供审阅，输出结构化报告交人类；cumulative 模式（已冻结基线时）另采集已提交差异 `git diff BASE_REF FROZEN_HEAD`（终点＝冻结审查终点）作为独立视图纳入降级报告举证；",
         "carrier_note": "",
-        "pr_reviewer_type": "pr-reviewer-sp"
+        "pr_reviewer_type": "pr-reviewer-sp",
+        "dispatch_tool": "task"
       },
       "blocks": [
         "agents-md-shell-policy",
