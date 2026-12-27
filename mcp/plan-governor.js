@@ -46,6 +46,15 @@ const crypto = require('crypto');
 const { StringDecoder } = require('string_decoder');
 const { exec, execSync, spawnSync, spawn } = require('child_process');
 const ledgerScanCore = require('./ledger-scan-core.cjs');
+// 重型 AST 懒加载入口（AST 分层，计划 20261226221215）：快速模式（ROUTINE/权限/租约/受控写/
+//   命令闸）初始化期零触达 CommonMark/IR；仅重型消费（台账解析注入回调、报告语义行号化视图、
+//   风险全文推导）在首次调用时经本函数 require('./plan-governor-ast.cjs')（Node require 缓存天然去重）。
+//   风险拼接区（RISK-TIER-CORE）内的 deps.mdParse 经区块内 getAstModule 走同一懒加载语义。
+function getAst() { return require('./plan-governor-ast.cjs'); }
+// 台账计划侧唯一解析注入：回调在 parseLedgerParams 首次调用时才求值 getAst()——
+//   注入点本身不触达 AST（注入先于区域执行亦安全）。
+// 注入面只暴露逐行 view 投影（围栏/注释掩蔽语义），台账侧不再养第二份手写态机。
+ledgerScanCore.setPlanLexer((text) => getAst().parseMarkdown(text).lines.map((lv) => ({ view: lv.view })));
 
 const WORKSPACE = process.cwd();
 
@@ -2155,6 +2164,907 @@ async function runVerifyOne({ rev, ref, workspace, verifyRoot, testExe, testArgs
   }
 }
 
+// =========================================================================
+//   【 风险档位推导（RISK_BASIS/RISK_TIER 的安装态机器消费入口·只读零副作用） 】
+//   背景（反纸面闭环·安装态可达标准，见根 AGENTS.md）：RISK_BASIS 的脚本消费方曾只存在于
+//     开发态 checks/governance-schema.mjs（attack-ledger 删除后安装态无任何机器消费方），
+//     属装入目标工作区即死的纸面契约。本节把推导逻辑移植进 MCP 运行时（唯一随安装交付的
+//     代码），derive_risk_tier 工具即档位判定的机器锚（reviewer/executor 定档第一步必调）。
+//   阈值常量固化：安装态读不到 spec/governance-schema.json 与 checks/，risk.routine 五字段
+//     在此固化；单源仍是 spec，两实现由 checks/risk-tier-parity-selftest.mjs 常驻对账防漂移。
+// =========================================================================
+// RISK-TIER-CORE:BEGIN
+var AST_MOD_CACHE = null;
+function getAstModule() { if (AST_MOD_CACHE === null) AST_MOD_CACHE = require('./plan-governor-ast.cjs'); return AST_MOD_CACHE; }
+var deps = { routine: {"maxFiles":3,"codeOrConfig":false,"enforcementOrSecurity":false,"externalSideEffect":false,"crossModule":false}, mdParse: { get parseMarkdown() { return getAstModule().parseMarkdown; }, get splitTableCells() { return getAstModule().splitTableCells; } } };
+const RISK_ROUTINE = deps.routine || { maxFiles: 3, codeOrConfig: false, enforcementOrSecurity: false, externalSideEffect: false, crossModule: false };
+// 唯一解析器注入（dev：checks/markdown-parse.cjs；MCP：生成器把同源解析器正文
+//   拼接进风险块并以 mdParse 注入）。deriveRiskTierFromPlan 只消费 IR。
+// 未注入时 dev 侧回退同目录 require（MCP 拼接区由生成器注入 mdParse，短路不触发回退）。
+const MD_PARSE = deps.mdParse || (() => { try { return require('./markdown-parse.cjs'); } catch { return null; } })();
+// IR 行内节点文本化（Text 取 value、CodeSpan 取 content、HtmlInline 取 raw；
+//   HtmlComment 掩蔽不贡献文本，与旧 MASK token 过滤同义）。
+const irCellText = (cells) => cells.map((n) => (n.type === 'Text' ? n.value : n.type === 'CodeSpan' ? n.content : n.type === 'HtmlInline' ? n.raw : '')).join('');
+// IR 声明行形态判定（D2，riskIsDeclarationRowShape 的 IR 版，derive 区外扫描消费）。
+function irIsDeclarationRowShape(inlines) {
+  const cells = MD_PARSE.splitTableCells(inlines);
+  if (cells.length < 2) return false;
+  if (!ACTION_RE.test(irCellText(cells[0]).trim())) return false;
+  return cells[1].some((n) => n.type === 'CodeSpan' && (n.content || '').trim() !== '');
+}
+// IR 占位符判定（纯 Text 闭集，与旧 isNoFilePlaceholder 同规则）。
+const irIsNoFilePlaceholder = (cells) => cells.every((n) => n.type === 'Text') && /^(?:无|无工作区外副作用|n\/?a|none|-|—|不适用)$/i.test(irCellText(cells).trim());
+const RISK_DOC_EXT_RE = /\.(?:md|txt|rst|adoc)$/i;
+// 无扩展名纯文档名豁免集（约定俗成的文档文件，不按逻辑目标对待）；其余无扩展名目标
+//   （bin/foo、Makefile、Dockerfile 等）属逻辑目标，按代码对待。
+const RISK_PURE_DOC_BASENAMES = new Set(['readme', 'license', 'licence', 'changelog', 'notice', 'authors', 'contributing', 'copying', 'history', 'todo', 'news']);
+// 副作用声明短语（唯一正则）：Files 节内结构行豁免与围栏外独立整行声明判定共用；
+//   调用点分别以 trim 后/原始行测试（缩进示例不算豁免的语义由调用方形态承载）。
+const RISK_NO_SIDE_EFFECT_RE = /^(?:无工作区外副作用|无外部副作用|无副作用|no external side effect)$/i;
+const RISK_BASIS_LINE_RE = /^RISK_BASIS=(\d+)\|(是|否)\|(是|否)\|(是|否)\|(是|否)$/;
+// 执法/安全面路径启发（与 checks/governance-schema.mjs RISK_ENFORCEMENT_RE 同式；parity 对账锁同源）。
+// 单一字面量＝完整检测面：显式清单（执法实现文件）与目录规则（checks/ 下非 .md 脚本）并列，
+// 读一处正则即见全部执法判定面；调用点禁止行内第二条件（parity 断言 enforcement-single-surface-coverage 钉死）。
+const RISK_ENFORCEMENT_RE = /(?:^|\/)(?:(?:mcp\/plan-governor\.js|mcp\/webui\.js|checks\/build-agents\.mjs|checks\/governance-schema\.mjs|checks\/selftest\.mjs|checks\/invariants\.mjs|checks\/registry\.mjs)|checks\/(?!.*\.md$).*\.(?:mjs|cjs|js))$/;
+const RISK_FILES_HEADING_RE = /^## (?:\d+(?:\.\d+)*\.?[ \t]*)?Files(?:[ \t]*(?:清单|声明))?(?![\w\u4e00-\u9fff-])/;
+//「疑似 Files 节标题」识别（fail-closed）：含 files/file list/文件 字样但不合 RISK_FILES_HEADING_RE
+//   闭集的 `## ` 标题——此类标题会让 inFiles 恒 false，静默失活 plan-files 的终验门（hasCode=false）
+//   与档位推导（no-files→GOVERNED 却不会激活交付门）。命中即判未解析→GOVERNED，未枚举标题写法
+//   最坏表现为过严而非静默放行。dev↔mcp 字面一致由 parity 断言钉死。
+const RISK_FILES_LIKE_RE = /^## .*(?:files?|file\s*list|文件)/i;
+// 围栏规则原语（riskFencePairs 共用的唯一围栏规则源——围栏识别规则只此一处）：
+const FENCE_RE = /^( {0,3})(`{3,}|~{3,})(.*)$/;
+// 围栏行判定：反引号围栏 info 含反引号的行既不开启也不闭合（CommonMark 行内代码语义）。
+function riskFenceLineMatch(line) {
+  const fm = FENCE_RE.exec(line);
+  if (!fm) return null;
+  if (fm[2][0] === '`' && fm[3].includes('`')) return null;
+  return { ch: fm[2][0], len: fm[2].length, info: fm[3] };
+}
+// 闭合三条件：同字符、长度不短于开启围栏、标记后仅空白。
+function riskFenceCloses(state, m) {
+  return m.ch === state.ch && m.len >= state.len && m.info.trim() === '';
+}
+// 未闭合掩蔽判定单源（IR 结构化错误，注释感知）：只读唯一解析器的 errors——
+//   unclosed-fence ⇒ 存在未闭合围栏（注释内围栏标记不开启，D16/D17b 语义不变）；
+//   unclosed-comment ⇒ 未闭合 HTML 注释吞没文末。零新围栏/注释规则。
+//   注释盲的 riskFencePairs 仅供报告级未闭合围栏闸（更严方向），不得用于 Files 解析。
+function riskUnclosedMask(text) {
+  if (!MD_PARSE) throw new Error('risk-core-mdParse-missing');
+  const parsed = MD_PARSE.parseMarkdown(String(text || ''));
+  const fenceErr = parsed.errors.find((e) => e.kind === 'unclosed-fence');
+  return { fence: !!fenceErr, fenceOpenLine: fenceErr ? fenceErr.line : 0, comment: parsed.errors.some((e) => e.kind === 'unclosed-comment') };
+}
+// A2 正文不可解析判定单源：消费方一律委托本函数做 fail-closed 默认拒收。
+//   本函数只判未闭合跨度（unclosed-span）；未闭合围栏 / 未闭合注释由 riskUnclosedMask
+//   单源判定，仅 parseFilesTables / deriveRiskTierFromPlan 消费（计划面全拒收）。
+//   不并入本函数：execution-trace 等消费方的文本里 `<!--` 可能是 JSON 载荷数据，
+//   全局并入会把合法载荷误判为未闭合注释而整批拒收（visible-text 契约）。
+function riskBodyUnparsable(text) {
+  if (!MD_PARSE) throw new Error('risk-core-mdParse-missing');
+  return MD_PARSE.parseMarkdown(String(text || '')).errors.some((e) => e.kind === 'unclosed-span');
+}
+// 不可解析三信号的组合单源（计划面全拒收消费方共用）：三信号同源于唯一解析器的
+//   errors 闭集（unclosed-span / unclosed-fence / unclosed-comment）。仅判信号、不定策略：
+//   execution-trace 等载荷上下文仍只消费 riskBodyUnparsable 单信号（`<!--` 可能为数据）。
+function riskParseIssues(text) {
+  if (!MD_PARSE) throw new Error('risk-core-mdParse-missing');
+  const kinds = new Set(MD_PARSE.parseMarkdown(String(text || '')).errors.map((e) => e.kind));
+  return { span: kinds.has('unclosed-span'), fence: kinds.has('unclosed-fence'), comment: kinds.has('unclosed-comment') };
+}
+// 注释盲围栏配对（与原 invariants.scanFences 契约同型）：围栏状态由唯一解析器的
+//   commentBlind 策略产出（注释内围栏标记照常开启/关闭），配对参数（字符/长度/info）
+//   仍取 riskFenceLineMatch 单源。供未闭合围栏闸等「注释盲＝更严」契约消费——
+//   注释内嵌未闭合围栏仍由本函数报出（不被注释放宽）；不得用于 Files 解析。
+function riskFencePairs(text) {
+  if (!MD_PARSE) throw new Error('risk-core-mdParse-missing');
+  const parsed = MD_PARSE.parseMarkdown(String(text || ''), { commentBlind: true });
+  const pairs = [];
+  let open = null;
+  for (const lv of parsed.lines) {
+    if (lv.kind === 'fence-open') {
+      const m = riskFenceLineMatch(lv.source);
+      if (m && !open) open = { ch: m.ch, len: m.len, info: m.info.trim(), openLine: lv.line };
+    } else if (lv.kind === 'fence-close' && open) {
+      // IR 给候选闭合行，闭合确认仍走 riskFenceCloses 规则单源（防 IR/规则漂移）。
+      const m = riskFenceLineMatch(lv.source);
+      if (m && riskFenceCloses(open, m)) {
+        pairs.push({ ...open, closeLine: lv.line });
+        open = null;
+      }
+    }
+  }
+  return { pairs, unclosed: open ? [open.openLine] : [] };
+}
+// 注释掩蔽视图（围栏行保留原文）：HTML 注释 span→等长空白（未闭合掩到行尾并跨行持续），围栏行
+// 与围栏内容原样保留（围栏内注释语法惰性）。供声明块配对、.md 目标注释掩蔽等「注释不可见」契约。
+function riskMaskComments(text) {
+  if (!MD_PARSE) throw new Error('risk-core-mdParse-missing');
+  return MD_PARSE.parseMarkdown(String(text || '')).lines
+    .map((lv) => (lv.kind === 'fence-open' || lv.kind === 'fence' || lv.kind === 'fence-close' ? lv.source : lv.view))
+    .join('\n');
+}
+// 可见文本视图（单源）：围栏行→空行、HTML 注释 span→等长空白，保留行结构与列位。
+//   供「必需项在场 / 计数锚 / 裁决 / 回执候选 / 覆盖集」等在场判定委托；禁止类规则维持原始
+//   文本或注释盲面（更严方向）。与 deriveRiskTierFromPlan / plan-files / final-review-contract
+//   stripFences 同源消费唯一解析器的行视图，实现「哪些文本对闸可见」唯一事实源。
+function riskVisibleLines(text, literal = null) {
+  if (!MD_PARSE) throw new Error('risk-core-mdParse-missing');
+  // 有载荷回调时经唯一解析器的 literal 选项（状态机钩子先于围栏/注释判定）。
+  return MD_PARSE.parseMarkdown(String(text || ''), literal ? { literal } : undefined).lines.map((lv) => lv.view);
+}
+function riskVisibleText(text) {
+  return riskVisibleLines(text).join('\n');
+}
+// 路径规范化单源（IR 选择器封闭声明路径判定与 reportSemEnforcementHint 共用，防双口径漂移）：
+//   反斜杠归一 + 全部 `.` 与空段消解 + 内部 `..` 段词法消解（段栈）。`..` 消解越出根（负深度）
+//   ＝不可解析，返回 null（调用方判未解析→GOVERNED）；消解为空（如 `a/..`）同判不可解析。
+//   所有路径统一经段栈消解，保证 `mcp/./plan-governor.js`、`mcp//plan-governor.js` 与规范路径
+//   `mcp/plan-governor.js` 得到同一文件集与同一档位（等价路径不产生不同审查要求）。
+function riskNormalizePath(raw) {
+  // 绝对/盘符形态（前导 / 或 \、盘符 X:）不可解析：无工作区上下文不猜根，返回 null
+  //   （调用方判未解析 → GOVERNED / unparsedActionRows，fail-closed）。
+  if (/^(?:[\\/]|[A-Za-z]:)/.test(String(raw))) return null;
+  const p = String(raw).replace(/\\/g, '/').trim();
+  if (!p) return '';
+  const stack = [];
+  for (const seg of p.split('/')) {
+    if (seg === '' || seg === '.') continue;
+    if (seg === '..') {
+      if (stack.length === 0) return null;
+      stack.pop();
+    } else {
+      stack.push(seg);
+    }
+  }
+  const resolved = stack.join('/');
+  return resolved === '' ? null : resolved;
+}
+// 代码/文档分类唯一判定（单源）：反斜杠归一→末段最后一个点取扩展名（首点不算扩展名，
+//   与 path.extname 语义对齐）；无扩展名走纯文档名豁免集（README/LICENSE 等按文档，
+//   Makefile/bin/foo 等逻辑目标按代码）；有扩展名按文档扩展名白名单取反。
+//   plan-files.mjs 重导出本函数消费、零本地定义；档位推导 codeOrConfig 位同源消费——
+//   口径分叉由 parity 结构断言（唯一定义/零本地定义/字面量对账）与 P5 等价域钉死。
+function riskIsCodePath(p) {
+  const normalized = String(p).replace(/\\/g, '/');
+  const seg = normalized.slice(normalized.lastIndexOf('/') + 1);
+  const dot = seg.lastIndexOf('.');
+  if (dot <= 0) return !RISK_PURE_DOC_BASENAMES.has(seg.toLowerCase());
+  return !RISK_DOC_EXT_RE.test(seg.slice(dot).toLowerCase());
+}
+// 封闭语法词表单源（工厂作用域，deriveRiskTierFromPlan 与 plan-files.mjs 共用同一实例；
+//   第二份内联即第二真相源——由 parity 结构断言钉住 core 内唯一定义、plan-files 零本地定义）。
+//   切格单源＝唯一解析器 splitTableCells（IR 行内节点切格），声明行形态单源＝
+//   irIsDeclarationRowShape（见工厂头部）。
+const ACTION_RE = /^(?:Modify|Create|Test|修改|新增|测试)$/i;
+const HEADER_CELL_RE = /^(?:动作|文件|文件路径|路径|Action|File|Path)$/i;
+const SEP_CELL_RE = /^:?-+:?$/;
+function riskDeriveBasis(input) {
+  const yes = (v) => (v ? '是' : '否');
+  const files = Number.isInteger(input && input.files) && input.files >= 0 ? input.files : -1;
+  if (files < 0) throw new Error('deriveRiskBasis.files 必须为非负整数');
+  const r = RISK_ROUTINE;
+  if (input.files > r.maxFiles) return 'RISK_BASIS=' + files + '|是|否|否|' + yes(input.crossModule);
+  return 'RISK_BASIS=' + files + '|' + yes(input.codeOrConfig) + '|' + yes(input.enforcementOrSecurity) + '|' + yes(input.externalSideEffect) + '|' + yes(input.crossModule);
+}
+function riskParseBasis(line) {
+  const m = typeof line === 'string' ? RISK_BASIS_LINE_RE.exec(line) : null;
+  if (!m) return { valid: false, files: 0, codeOrConfig: false, enforcementOrSecurity: false, externalSideEffect: false, crossModule: false };
+  return { valid: true, files: Number(m[1]), codeOrConfig: m[2] === '是', enforcementOrSecurity: m[3] === '是', externalSideEffect: m[4] === '是', crossModule: m[5] === '是' };
+}
+function riskClassify(basis, schema) {
+  const b = basis || riskParseBasis('');
+  if (!b.valid || (arguments.length > 1 && !schema)) return { tier: 'GOVERNED', mismatch: true };
+  const r = RISK_ROUTINE;
+  const ok = b.files <= r.maxFiles && b.codeOrConfig === r.codeOrConfig
+    && b.enforcementOrSecurity === r.enforcementOrSecurity
+    && b.externalSideEffect === r.externalSideEffect
+    && b.crossModule === r.crossModule;
+  return ok ? { tier: 'ROUTINE', mismatch: false } : { tier: 'GOVERNED', mismatch: false };
+}
+// 声明↔推导按位比对单源（正常路径与解析异常分支共用）：文件数或档位不同才算 mismatch；
+//   files>maxFiles 时布尔位为保守推导，如实声明的其它布尔位不应触发全等误拒。
+//   declared 为 null（缺省声明）不判冲突；声明形态非法时按 GOVERNED 档比对。
+function riskMismatchAgainst(declared, basis, derivedTier) {
+  if (declared === null) return false;
+  const declaredParts = declared.split('|');
+  const derivedParts = String(basis).replace(/^RISK_BASIS=/, '').split('|');
+  const declaredRisk = riskParseBasis('RISK_BASIS=' + declared);
+  const declaredTier = declaredRisk && declaredRisk.valid ? riskClassify(declaredRisk).tier : 'GOVERNED';
+  return Number(declaredParts[0]) !== Number(derivedParts[0]) || declaredTier !== derivedTier;
+}
+// 主入口：从计划全文确定性推导档位（fail-closed；与 checks/governance-schema.mjs
+//   deriveRiskBasisFromPlan 同规则，一致性由 dev 侧 risk-tier-parity-selftest 常驻对账）。
+// 返回 { declared, basis, tier, mismatch, reasons }：declared=计划头声明（缺省 null）；
+//   basis=Files 表推导基线；tier=ROUTINE|GOVERNED（缺参/冲突/无文件/解析失败一律 GOVERNED）；
+//   mismatch=声明与推导冲突（true 即 RISK_TIER_MISMATCH，档位只升不降）。
+function deriveRiskTierFromPlan(planText) {
+  if (!MD_PARSE || typeof MD_PARSE.parseMarkdown !== 'function') throw new Error('risk-core-mdParse-missing');
+  const src = String(planText || '');
+  // 唯一解析：全文只解析一次，全部判定消费 IR（parsed.lines 逐行投影 + errors 三信号）。
+  const parsed = MD_PARSE.parseMarkdown(src);
+  // 块级选择器（语义分类只认 blocks）：Files 区边界＝level 2 Heading 块（闭集），
+  //   声明行切格＝Table 块行预切单元格；非 Table 段落行才回退逐行切格。
+  const headingByLine = new Map();
+  const tableCellsByLine = new Map();
+  const tableSepLines = new Set();
+  for (const b of parsed.blocks) {
+    if (b.type === 'Heading' && b.level === 2) headingByLine.set(b.line, b);
+    if (b.type === 'Table') {
+      tableCellsByLine.set(b.header.line, b.header.cells);
+      tableSepLines.add(b.separatorLine);
+      for (const r of b.rows) tableCellsByLine.set(r.line, r.cells);
+    }
+  }
+  const declarationLines = parsed.lines.map((l) => l.view);
+  const issues = {
+    span: parsed.errors.some((e) => e.kind === 'unclosed-span'),
+    fence: parsed.errors.some((e) => e.kind === 'unclosed-fence'),
+    comment: parsed.errors.some((e) => e.kind === 'unclosed-comment'),
+  };
+  const unparsable = issues.span || issues.comment;
+  if (unparsable || issues.fence) {
+    const basis = 'RISK_BASIS=0|是|否|是|否';
+    let declared = null;
+    for (const { view } of parsed.lines) {
+      const rm = view.trim().match(/^RISK_BASIS[ \t]*=(\d+\|(?:是|否)\|(?:是|否)\|(?:是|否)\|(?:是|否))\s*$/);
+      if (rm) declared = rm[1];
+    }
+    const reasons = ['no-files-resolved', 'files-action-cell-unparsed'];
+    if (unparsable) reasons.push('body-unparsable');
+    if (issues.fence) reasons.push('unclosed-fence=1');
+    return { declared, basis, tier: 'GOVERNED', mismatch: riskMismatchAgainst(declared, basis, 'GOVERNED'), reasons };
+  }
+  let declared = null;
+  let explicitInvalid = false;
+  let inFiles = false;
+  const fileSet = new Set();
+  let actionCellUnparsed = false;
+  let outsideRegionDecls = 0;
+  for (const lv of parsed.lines) {
+    const { view, inlines } = lv;
+    if (headingByLine.has(lv.line)) {
+      // 区界判定由 Heading 块（level 2 闭集）给出，标题文本取源行原文测封闭正则。
+      if (RISK_FILES_HEADING_RE.test(lv.source)) inFiles = true;
+      else { inFiles = false; if (RISK_FILES_LIKE_RE.test(lv.source)) actionCellUnparsed = true; }
+      continue;
+    }
+    if (/^RISK_BASIS[ \t]*=/.test(view.trim())) {
+      const rm = view.trim().match(/^RISK_BASIS[ \t]*=(\d+\|(?:是|否)\|(?:是|否)\|(?:是|否)\|(?:是|否))\s*$/);
+      if (rm) declared = rm[1];
+      else explicitInvalid = true;
+    }
+    if (lv.kind === 'fence-open' || lv.kind === 'fence' || lv.kind === 'fence-close') continue;
+    const visible = inlines.filter((n) => n.type === 'Text' || n.type === 'CodeSpan' || n.type === 'HtmlInline' || n.type === 'Unparsed');
+    if (!inFiles) {
+      // 区外扫描（D3）：Files 区结束（或未开始）后继续扫——声明行形态行不得静默丢弃，
+      //   计数留痕并 fail-closed（同级于 files-action-cell-unparsed）。围栏/注释掩蔽行
+      //   无可见节点不命中（掩蔽语义不变）；普通表格行/散文首格不合 ACTION_RE 不命中。
+      if (visible.length > 0 && irIsDeclarationRowShape(inlines)) outsideRegionDecls += 1;
+      continue;
+    }
+    if (visible.length === 0) continue;
+    if (visible.some((n) => n.type === 'Unparsed')) { actionCellUnparsed = true; continue; }
+    if (visible.length === 1 && visible[0].type === 'Text'
+      && RISK_NO_SIDE_EFFECT_RE.test(visible[0].value.trim())) continue;
+    if (tableSepLines.has(lv.line)) continue;
+    const rawCells = tableCellsByLine.get(lv.line) || MD_PARSE.splitTableCells(inlines);
+    if (rawCells.length === 0) { actionCellUnparsed = true; continue; }
+    // 孤立分隔行（非 Table 块行）：仍按全格分隔符内容规则跳过。
+    if (rawCells.every((c) => SEP_CELL_RE.test(irCellText(c).trim()))) continue;
+    // 表头行＝全格封闭表头词集（动作/文件/路径/Action/File/Path）且无 CodeSpan；裸 ACTION 词行不是
+    //   表头行——落入下方声明判定判未解析（fail-closed 升档，非静默接受）。
+    if (!inlines.some((n) => n.type === 'CodeSpan')
+      && rawCells.every((c) => HEADER_CELL_RE.test(irCellText(c).trim()))) continue;
+    if (rawCells.length !== 2 || !ACTION_RE.test(irCellText(rawCells[0]).trim())) { actionCellUnparsed = true; continue; }
+    const pathCell = rawCells[1];
+    if (irIsNoFilePlaceholder(pathCell)) continue;
+    const spans = pathCell.filter((n) => n.type === 'CodeSpan');
+    const nonWsText = pathCell.some((n) => n.type === 'Text' && n.value.trim() !== '');
+    if (spans.length !== 1 || nonWsText) { actionCellUnparsed = true; continue; }
+    const raw = spans[0].content;
+    if (!raw || /\s/.test(raw) || raw.includes('|')) { actionCellUnparsed = true; continue; }
+    const normalized = riskNormalizePath(raw);
+    if (normalized === null) { actionCellUnparsed = true; continue; }
+    fileSet.add(normalized);
+  }
+  const files = [...fileSet];
+  const topDirs = new Set();
+  let codeOrConfig = false, enforcementOrSecurity = false, externalSideEffect = false, crossModule = false;
+  for (const f of files) {
+    const parts = f.split('/');
+    if (parts.length > 1) topDirs.add(parts[0]);
+    if (riskIsCodePath(f)) codeOrConfig = true;
+    if (RISK_ENFORCEMENT_RE.test(f)) enforcementOrSecurity = true;
+    if (/(?:external|外部|副作用|side.?effect|网络|network|安装|install)/i.test(f)) externalSideEffect = true;
+  }
+  if (files.length > RISK_ROUTINE.maxFiles) codeOrConfig = true;
+  const businessDirs = [...topDirs].filter((d) => /^(?:mcp|checks|spec|skills|kilocode|codebuddy|zcode|openchamber)$/.test(d));
+  if (businessDirs.length > 1 || topDirs.size > 2) crossModule = true;
+  else if (businessDirs.length === 1 && files.some((f) => /^(?:mcp|checks|spec)\//.test(f))) crossModule = true;
+  // externalSideEffect 缺失 ⇒ GOVERNED（按是处理，不放行缺字段）；仅从围栏外、HTML 注释外
+  //   的行首零缩进独立整行逐字声明判定（缩进示例/注释内/长句内嵌均不算豁免）。
+  if (!declarationLines.some((l) => RISK_NO_SIDE_EFFECT_RE.test(l))) externalSideEffect = true;
+  if (files.length === 0 || explicitInvalid || actionCellUnparsed || outsideRegionDecls > 0) {
+    const reasons = [];
+    if (files.length === 0) reasons.push('no-files-resolved');
+    if (explicitInvalid) reasons.push('risk-basis-explicit-invalid');
+    if (actionCellUnparsed) reasons.push('files-action-cell-unparsed');
+    if (outsideRegionDecls > 0) reasons.push('declarations-out-of-files-region=' + outsideRegionDecls);
+    // 解析异常分支保留已解析事实（已有文件时以保守位派生真实文件数的 basis），tier 恒 GOVERNED；
+    //   mismatch 不硬置 false——声明在场且与保守 basis 按位冲突（文件数或档位不同）时标
+    //   RISK_TIER_MISMATCH（档位只升不降的安全侧不变，仅补标记位）。
+    if (files.length > 0) {
+      const basis = riskDeriveBasis({ files: files.length, codeOrConfig: true, enforcementOrSecurity: true, externalSideEffect: true, crossModule });
+      return {
+        declared,
+        basis,
+        tier: 'GOVERNED',
+        mismatch: riskMismatchAgainst(declared, basis, 'GOVERNED'),
+        reasons,
+      };
+    }
+    const basis = 'RISK_BASIS=0|是|否|是|否';
+    return { declared, basis, tier: 'GOVERNED', mismatch: riskMismatchAgainst(declared, basis, 'GOVERNED'), reasons };
+  }
+  const basis = riskDeriveBasis({ files: files.length, codeOrConfig, enforcementOrSecurity, externalSideEffect, crossModule });
+  const cls = riskClassify(riskParseBasis(basis));
+  const mismatch = riskMismatchAgainst(declared, basis, cls.tier);
+  return { declared, basis, tier: mismatch ? 'GOVERNED' : cls.tier, mismatch, reasons: [] };
+}
+// RISK-TIER-CORE:END
+
+// —— 快速路径风险推导（derive_risk_tier 快速通道；零 AST、零全文解析）——
+// 信任边界（fail-closed）：仅当计划头（首个 `## ` 标题前）声明唯一合法 RISK_BASIS 且分类
+// 为 ROUTINE、且全文呈「清洁小计划」闭集形态时直接返回；任何偏离（声明缺失/重复/非法/
+// GOVERNED、Files 区非闭集行形、文件数与声明不符、代码/执法/副作用/跨模块位重算冲突、
+// 疑似解析异常诱因）一律返回 null，调用方回退 deriveRiskTierFromPlan 懒加载重型 AST。
+// 快速路径不重建解析器：只做纯字符串形态白名单 + risk 块纯函数重算；注释/围栏/跨度异常
+// 诱因以「拒收信任」排除式过滤（零注释标记、零围栏形行、反引号仅出现在严格数据行内），
+// 不判断围栏/注释结构语义——凡异常诱因一律回退，永不以快速路径洗白异常计划。
+// Files 区严格行形白名单（纯字符串判定）：返回 'blank' | 'sep' | 'header' | 'placeholder'
+//   | 'decl' 或数据行路径字符串；非白名单行形返回 null（调用方回退全文推导）。
+function fastFilesRowShape(line) {
+  if (line.trim() === '') return 'blank';
+  if (RISK_NO_SIDE_EFFECT_RE.test(line)) return 'decl';
+  if (!line.startsWith('|') || !line.endsWith('|')) return null;
+  const inner = line.slice(1, -1);
+  if (inner.includes('\\')) return null;
+  const cells = inner.split('|').map((c) => c.trim());
+  if (cells.length === 0) return null;
+  if (cells.every((c) => SEP_CELL_RE.test(c))) return 'sep';
+  if (cells.every((c) => HEADER_CELL_RE.test(c))) return 'header';
+  if (cells.length !== 2 || !ACTION_RE.test(cells[0])) return null;
+  const m = /^`([^`]+)`$/.exec(cells[1]);
+  if (m) return m[1];
+  if (/^(?:无|无工作区外副作用|n\/?a|none|-|—|不适用)$/i.test(cells[1])) return 'placeholder';
+  return null;
+}
+function deriveRiskTierFast(planText) {
+  const lines = String(planText || '').split(/\r?\n/);
+  let declared = null;
+  let declaredIdx = -1;
+  let firstH2 = -1;
+  let inFiles = false;
+  let filesStarted = false;
+  let sawDeclLine = false;
+  const paths = [];
+  for (let i = 0; i < lines.length; i += 1) {
+    const line = lines[i];
+    // 异常诱因排除式过滤（不判断结构语义，仅拒收信任）：注释标记、围栏形行一律回退。
+    if (line.includes('<!--') || line.includes('-->')) return null;
+    const deindented = line.replace(/^[ \t]{0,3}/, '');
+    if (deindented.startsWith('```') || deindented.startsWith('~~~')) return null;
+    if (RISK_BASIS_LINE_RE.test(line)) {
+      if (declared !== null) return null; // 声明重复 → 回退
+      declared = line.slice('RISK_BASIS='.length);
+      declaredIdx = i;
+      continue;
+    }
+    if (line.includes('RISK_BASIS')) return null; // 其余 RISK_BASIS 提及（非法形态/注释内/围栏内）→ 回退
+    if (/^## (?!#)/.test(line)) {
+      if (firstH2 < 0) firstH2 = i;
+      if (RISK_FILES_HEADING_RE.test(line)) { inFiles = true; filesStarted = true; }
+      else { inFiles = false; if (RISK_FILES_LIKE_RE.test(line)) return null; }
+      continue;
+    }
+    if (RISK_NO_SIDE_EFFECT_RE.test(line)) { sawDeclLine = true; continue; }
+    if (inFiles) {
+      const row = fastFilesRowShape(line);
+      if (row === null) return null;
+      if (row === 'blank' || row === 'sep' || row === 'header' || row === 'placeholder' || row === 'decl') continue;
+      if (/\s/.test(row) || row.includes('|') || row.includes('\\')) return null;
+      const norm = riskNormalizePath(row);
+      if (norm === null || norm !== row) return null;
+      paths.push(norm);
+      continue;
+    }
+    // 区外行：反引号（跨度异常诱因）与声明行方言（表格/裸行）一律回退。
+    if (line.includes('`')) return null;
+    const t = line.trim();
+    if (/^\|\s*(?:Modify|Create|Test|修改|新增|测试)\s*(?:\||$)/i.test(t)
+      || /^(?:Modify|Create|Test|修改|新增|测试)\s*\|/.test(t)) return null;
+  }
+  if (declared === null || declaredIdx < 0 || (firstH2 >= 0 && declaredIdx > firstH2)) return null;
+  const db = riskParseBasis('RISK_BASIS=' + declared);
+  if (!db.valid) return null;
+  const cls = riskClassify(db);
+  if (cls.tier !== 'ROUTINE' || cls.mismatch) return null;
+  if (!filesStarted) return null;
+  if (paths.length === 0) return null; // 无真实文件 → 全文推导判 no-files-resolved GOVERNED，快速路径不信任零文件声明
+  if (new Set(paths).size !== paths.length) return null; // 重复行 → 全文推导以 Set 去重计数与声明不符 → 回退
+  if (paths.length !== db.files) return null;
+  if (!sawDeclLine) return null;
+  const topDirs = new Set();
+  for (const p of paths) {
+    const parts = p.split('/');
+    if (parts.length > 1) topDirs.add(parts[0]);
+    if (riskIsCodePath(p)) return null;
+    if (RISK_ENFORCEMENT_RE.test(p)) return null;
+    if (/(?:external|外部|副作用|side.?effect|网络|network|安装|install)/i.test(p)) return null;
+  }
+  const businessDirs = [...topDirs].filter((d) => /^(?:mcp|checks|spec|skills|kilocode|codebuddy|zcode|openchamber)$/.test(d));
+  const crossModule = (businessDirs.length > 1 || topDirs.size > 2)
+    || (businessDirs.length === 1 && paths.some((f) => /^(?:mcp|checks|spec)\//.test(f)));
+  if (crossModule) return null;
+  const basis = riskDeriveBasis({ files: paths.length, codeOrConfig: false, enforcementOrSecurity: false, externalSideEffect: false, crossModule: false });
+  if (basis !== 'RISK_BASIS=' + declared) return null;
+  return { declared, basis, tier: 'ROUTINE', mismatch: false, reasons: [] };
+}
+
+// —— validate_report_semantics：报告值语义裁决（只读、零副作用）——
+// 契约单源：spec/anchor-library/report-value-semantics.md（值语义裁决域）。与 validate_report_contract 分域：
+//   后者管机读行在场（missing/present，字段名粒度、无行号），本裁决器管值语义（partial×GO／零发现 GO／
+//   实数对账／ECHO-RISK／PEN 引用／值域外退回／链序熔断）。逐行报号为新增能力（既有校验器无行号字段），
+//   行号化围栏扫描与 riskScanFences 先例同形、状态机与 validate_report_contract 处理器同规则。
+// 链序熔断为独立轴（chainViolations 不翻转报告侧 pass），消费者＝编排侧返工派发闸。
+const REPORT_SEM_MAX_BYTES = 2 * 1024 * 1024;
+// 值域闭集（契约第二节；REPLACEMENT_PASS 归 validate_report_contract 裁决，不入退回键集防同线双红）。
+const REPORT_SEM_KEYS = {
+  VERDICT: { prefix: 'VERDICT:', domain: (v) => v === 'GO' || v === 'NO-GO' || v === 'ESCALATE_TO_HUMAN' },
+  ATTACKS: { prefix: 'ATTACKS=', domain: (v) => /^\d+$/.test(v) },
+  PENETRATIONS: { prefix: 'PENETRATIONS=', domain: (v) => /^\d+$/.test(v) },
+  SHADOW_PASS: { prefix: 'SHADOW_PASS=', domain: (v) => v === 'done' || /^partial:\S+$/.test(v) },
+  TRUTH_PASS: { prefix: 'TRUTH_PASS=', domain: (v) => v === 'done' || /^partial:\S+$/.test(v) },
+  SEMANTIC_PASS: { prefix: 'SEMANTIC_PASS=', domain: (v) => v === 'done' || /^partial:\S+$/.test(v) },
+  REWORK: { prefix: 'REWORK=', domain: (v) => v === 'IN_PLACE' || v === 'HUMAN_CLEAN' },
+};
+// 标记行（契约第四.④：PROBE=OFFLINE／ECHO-RISK／ZERO_FINDING_ESCALATED 仅独立成行生效；列表符/加粗承载允许，
+//   其后仅允许 :/：/（/( 引导或行尾；散文引用不生效——实样方言兼容全角括号引导与冒号引导两形态）。
+const REPORT_SEM_MARKER_RE = (name) => new RegExp('^\\s{0,3}(?:[-*+]\\s+)?(?:\\*\\*|__)?' + name + '(?:\\*\\*|__)?\\s*(?:[:：（(].*)?$');
+const REPORT_SEM_OFFLINE_RE = REPORT_SEM_MARKER_RE('PROBE=OFFLINE');
+const REPORT_SEM_ECHO_RE = REPORT_SEM_MARKER_RE('ECHO-RISK');
+const REPORT_SEM_ZERO_ESC_RE = REPORT_SEM_MARKER_RE('ZERO_FINDING_ESCALATED');
+// 执法类判定（契约第四.②豁免交叉核对）：执法/安全实现文件路径非锚定提及（路径集与 RISK_ENFORCEMENT_RE 及
+//   deriveRiskTierFromPlan 的 checks 实现脚本扩展同源；提及即判，误报方向从严——执法类计划不得借 N/A 豁免）。
+const REPORT_SEM_ENFORCE_HINT_RE = /mcp\/(?:plan-governor|webui)\.js|checks\/[A-Za-z0-9_/.-]*[A-Za-z0-9_-]\.(?:mjs|cjs|js)/;
+// 执法类判定的统一入口：候选路径先经 core 单源 riskNormalizePath 规范化（消解 `.`/空段、
+//   反斜杠 \ → /）——零攻击豁免与缺台账哨兵共用，等价路径（如 mcp/./plan-governor.js）
+//   与规范路径得相同识别结果，防执法类计划借路径变形绕过判定。
+const reportSemEnforcementHint = (text) => {
+  const normalizedCandidates = String(text || '').replace(/\\/g, '/')
+    .replace(/[A-Za-z0-9_./\\-]+\.(?:mjs|cjs|js|html)/g, (cand) => {
+      const norm = riskNormalizePath(cand);
+      return norm === null ? cand : norm;
+    });
+  return REPORT_SEM_ENFORCE_HINT_RE.test(normalizedCandidates);
+};
+// 攻击行登记方言（契约第四.③）：方言一列表行（列表符/加粗承载允许——承载闭集＝无/`*`/`**`/`***`/`_`/`__`，与标记行、E 行同型口径，冒号全半角兼容），方言二表格行。
+const REPORT_SEM_ATTACK_ROW_RE = /^(?:\*{1,3}|_{1,2})?攻击行(?:\*{1,3}|_{1,2})?\s*[:：]\s*序号\s*=\s*(\d+)\s*[|｜]/;
+const REPORT_SEM_ATTACK_TABLE_RE = /^\s*\|\s*A-(\d+)\s*\|/;
+// E 清单登记行（契约第四.⑤）：表格行 | E<n> | 或标题/加粗/列表形态 E<n>＋分隔（主题样 token 不误收）。
+const REPORT_SEM_E_TABLE_RE = /^\s*\|\s*E-?(\d+)\s*\|/;
+const REPORT_SEM_E_LINE_RE = /^(?:#{1,6}\s*)?(?:\*\*)?E-?(\d+)(?:\*\*)?\s*(?:[：:（(|｜]|$)/;
+// 首段 Text 投影：仅取首个非 Text 节点之前的连续 Text 节点拼接。E 条目前缀须来自
+//   Text 节点——首节点即 CodeSpan/HtmlInline/HtmlComment/Unparsed 的行（跨行 CodeSpan
+//   延续行整行 raw 即伪装声明）前缀不算 Text 承载（RepresentationConfusion 修复）。
+function reportSemLeadingText(inlines) {
+  let s = '';
+  for (const n of inlines || []) {
+    if (n.type !== 'Text') break;
+    s += n.value;
+  }
+  return s;
+}
+// 攻击行字段切分（消费唯一一次解析的 IR 行内节点，禁止重词法化派生字符串）：
+//   按 Text 内未转义 `|`/`｜` 切格，CodeSpan（代码跨度）整段归当前格——SPAN 内管道与
+//   转义管道 `\|` 不切格；HtmlComment（注释掩蔽）按等长空白并入当前格。列表/表格两方言
+//   共用同一切分；list=true 时首个 Text 节点先剥列表符（与 e.text 同口径）。
+//   裸字符串 split 或对 text/visible 二次解析都会丢失跨行状态并把 SPAN 内
+//   `|判定=…` 误当字段、把转义管道误切，击穿实数被构造列洗白（RepresentationConfusion）。
+function reportSemSplitAttackFields(inlines, list) {
+  if (!Array.isArray(inlines) || inlines.length === 0) return [];
+  // Unparsed 行已被全局 body-unparsable 闸拒收；此处 fail-closed 返回空字段集，
+  //   判定字段缺失 → attack-verdict-unknown，不以残缺节点流猜测。
+  if (inlines.some((n) => n.type === 'Unparsed')) return [];
+  const cells = [[]];
+  let firstText = true;
+  for (const n of inlines) {
+    if (n.type === 'Text') {
+      let v = n.value || '';
+      if (list && firstText) { v = v.replace(/^\s*[-*+](?=\s)/, ''); firstText = false; }
+      let seg = '';
+      for (let j = 0; j < v.length; j += 1) {
+        const ch = v[j];
+        if (ch === '\\' && (v[j + 1] === '|' || v[j + 1] === '｜')) { seg += v[j + 1]; j += 1; continue; }
+        if (ch === '|' || ch === '｜') { cells[cells.length - 1].push({ type: 'Text', value: seg }); seg = ''; cells.push([]); continue; }
+        seg += ch;
+      }
+      if (seg.length) cells[cells.length - 1].push({ type: 'Text', value: seg });
+    } else if (n.type === 'CodeSpan' || n.type === 'HtmlInline') {
+      cells[cells.length - 1].push(n);
+    } else if (n.type === 'HtmlComment') {
+      cells[cells.length - 1].push({ type: 'Text', value: ' '.repeat(n.raw.length) });
+    }
+  }
+  return cells.map((c) => c.map((n) => (n.type === 'Text' ? n.value : n.type === 'CodeSpan' ? n.content : n.raw || '')).join('').trim());
+}
+// 链序方言剥段（契约第五节规约表）：角色段／序数段／重置段／折叠段；最长匹配优先、尾部锚定——
+//   主题段内记号（-r1-r4-、-p2a-、batch2 类）永不触及，不误折。
+const REPORT_SEM_ROLE_TAILS = ['shadow-plan', 'shadow-draft', 'shadow', 'pr-review', 'review'];
+const REPORT_SEM_RESET_TAILS = ['acceptance-fix', 'postcheckpoint', 'newchain', 'new-lease', 'e2-closure', 'e2-minors-closure', 'reset', 'local'];
+const REPORT_SEM_FOLD_TAILS = ['fixround', 'adversarial', 'microfix', 'remediation', 'premerge', 'no-go-fixes', 'final', 'fixes', 'fixup', 'fix'];
+const REPORT_SEM_ORD_TAIL_RE = /-(r(?:\d+[a-z]?|[A-F])|pr\d+|p\d+|t\d+|x\d+)$/;
+
+// 行号化识别视图（单源＝重型 AST 模块 plan-governor-ast.cjs 的 parseMarkdown 一次解析产出，
+//   经 getAst() 懒加载——仅 validate_report_semantics 等重型消费触发加载）：
+//   fenced＝识别惰性行（代码围栏行或 HTML 注释覆盖——渲染 markdown 均不可见）；
+//   visible＝可见文本（注释 span→等长空白）；bare＝行首 HTML 注释移除后保留列表符的可见行
+//   （仅 0–3 空格缩进才生效，Tab 与 4 空格不生效）；text＝剥列表符+trim 的可见行，只供允许
+//   列表的规则（攻击行/E 条目方言）；raw 保留原始行（诊断用，不参与判定）。
+//   未闭合围栏闸保持注释盲（riskFencePairs）：注释内嵌未闭合围栏仍判红，不加以注释放宽
+//   （body-shared-plan-reviewer.md {{g130}}「代码围栏必须闭合，未闭合判红」，经 view.unclosedFence
+//   携带开启行号）；已闭合围栏内示例行仍不参与判定。
+function reportSemLineView(text) {
+  const src = String(text);
+  const parsed = getAst().parseMarkdown(src);
+  const unparsable = parsed.errors.some((e) => e.kind === 'unclosed-span');
+  const fp = riskFencePairs(src);
+  const out = parsed.lines.map((lv) => {
+    const isFence = lv.kind === 'fence-open' || lv.kind === 'fence' || lv.kind === 'fence-close';
+    const visible = lv.view;
+    const fenced = isFence || !visible.trim();
+    // bare 由 IR 行内节点重建：HtmlComment 段不计入——行首注释不得占缩进；CodeSpan
+    //   还原为反引号形态（raw），其余 Text 原样。仅 0–3 空格缩进的非空行才有 bare。
+    const lead = lv.inlines.map((n) => {
+      if (n.type === 'HtmlComment') return '';
+      // CodeSpan 一律按反引号包裹内容重建（与旧 SPAN token 口径一致）：跨行跨度
+      //   开启/延续/闭合行均不得以裸内容冒充判定行——跨度内行是 inline-code 承载。
+      if (n.type === 'CodeSpan') return '`' + n.content + '`';
+      if (n.type === 'Unparsed') return n.raw;
+      if (n.type === 'HtmlInline') return n.raw;
+      return n.value || '';
+    }).join('');
+    const bare = !fenced && /^ {0,3}\S/.test(lead) ? lead.trim() : null;
+    const text = fenced ? null : visible.replace(/^\s*[-*+](?=\s)/, '').trim();
+    // inlines＝本行在唯一一次解析中的行内节点（与 view 同源）；结构判定
+    //   （攻击行切格等）必须消费它，不得对派生字符串 text/visible 重新词法化——
+    //   二次解析会丢失跨行状态（跨度/注释延续），与原解析分叉。
+    return { n: lv.line, raw: lv.source, visible, bare, fenced, text, inlines: lv.inlines };
+  });
+  out.unclosedFence = fp.unclosed.length > 0 ? fp.unclosed[0] : 0;
+  out.bodyUnparsable = unparsable;
+  return out;
+}
+// 生效值＝围栏外独立整行末次值域内在场（契约第一.3：值域外行不成为生效值——退回末个合法行）。
+//   判定只取 bare（行首注释移除后保留列表符的可见行）：列表/引用承载不生效。
+function reportSemEffectiveValue(view, spec) {
+  let last = null;
+  for (const e of view) {
+    if (!e.bare?.startsWith(spec.prefix)) continue;
+    const value = e.bare.slice(spec.prefix.length).trim();
+    if (spec.domain(value)) last = { n: e.n, value };
+  }
+  return last;
+}
+// 链基推导（契约第五节）：尾部锚定方言段反复剥除；序数/重置随剥随记（字母后缀折入数字：r1a/r1b→1）。
+function reportSemStripDialects(base) {
+  let cur = String(base);
+  const ordinals = [];
+  const resets = [];
+  let changed = true;
+  while (changed) {
+    changed = false;
+    for (const r of REPORT_SEM_ROLE_TAILS) {
+      if (cur.endsWith('-' + r)) { cur = cur.slice(0, -(r.length + 1)); changed = true; break; }
+    }
+    if (changed) continue;
+    const om = REPORT_SEM_ORD_TAIL_RE.exec(cur);
+    if (om) {
+      const dm = /^r(\d+)[a-z]?$/.exec(om[1]) || /^pr(\d+)$/.exec(om[1]) || /^p(\d+)$/.exec(om[1]) || /^t(\d+)$/.exec(om[1]) || /^x(\d+)$/.exec(om[1]) || /^r([A-F])$/.exec(om[1]);
+      if (dm) {
+        const n = /[A-F]/.test(dm[1]) ? dm[1].charCodeAt(0) - 64 : Number(dm[1]);
+        ordinals.push(n);
+        cur = cur.slice(0, -(om[1].length + 1));
+        changed = true;
+      }
+    }
+    if (changed) continue;
+    const am = /-acceptance\d+$/.exec(cur);
+    if (am) { resets.push(am[0].slice(1)); cur = cur.slice(0, -am[0].length); changed = true; continue; }
+    for (const r of REPORT_SEM_RESET_TAILS) {
+      if (cur.endsWith('-' + r)) { resets.push(r); cur = cur.slice(0, -(r.length + 1)); changed = true; break; }
+    }
+    if (changed) continue;
+    for (const f of REPORT_SEM_FOLD_TAILS) {
+      if (cur.endsWith('-' + f)) { cur = cur.slice(0, -(f.length + 1)); changed = true; break; }
+    }
+  }
+  return { stem: cur, ordinals, resets };
+}
+// 链序熔断扫描（契约第四.⑥）：工作区根锁定两目录只读列举；常规 .md 计入，*.lease.md 与非 .md 伴生排除，
+//   符号链接条目排除；目录缺席按无链处理；裸单文件链＝第 1 轮不参与，携带显式序数的链无论文件数均参与判定（序数去重后查断档与超限）。
+function reportSemChainScan(root, chainBase) {
+  const findings = [];
+  const notes = [];
+  const dirs = [
+    ['review', path.join(String(root), '.kilo', 'plans', 'review')],
+    ['pr-review', path.join(String(root), '.kilo', 'plans', 'pr-review')],
+  ];
+  for (const [dirName, dir] of dirs) {
+    let names;
+    try {
+      names = fs.readdirSync(dir, { withFileTypes: true })
+        .filter((e) => e.isFile() && !e.isSymbolicLink() && e.name.endsWith('.md') && !e.name.endsWith('.lease.md'))
+        .map((e) => e.name);
+    } catch {
+      notes.push('chain-scan-unavailable:' + dirName);
+      continue;
+    }
+    const chains = new Map();
+    for (const name of names) {
+      const stripped = reportSemStripDialects(name.slice(0, -3));
+      if (!chains.has(stripped.stem)) chains.set(stripped.stem, []);
+      chains.get(stripped.stem).push(stripped);
+    }
+    for (const [stem, files] of chains) {
+      if (files.length < 2 && files[0].ordinals.length === 0) continue;
+      const ordSet = new Set();
+      let resetCount = 0;
+      for (const f of files) {
+        if (f.ordinals.length === 0) ordSet.add(1);
+        for (const o of f.ordinals) ordSet.add(o);
+        if (f.resets.length > 0) resetCount += 1;
+      }
+      const sorted = [...ordSet].sort((a, b) => a - b);
+      const maxOrd = sorted[sorted.length - 1];
+      if (maxOrd > 2) findings.push({ dir: dirName, chain: stem, finding: 'chain-round-cap-exceeded', detail: 'ordinals=' + sorted.join(',') });
+      for (let i = 1; i <= maxOrd; i += 1) {
+        if (!ordSet.has(i)) { findings.push({ dir: dirName, chain: stem, finding: 'chain-order-gap', detail: 'missing-round=' + i }); break; }
+      }
+      // A4 链基漂移默认报：同 stem 下只要存在任一重置变体且该 stem 文件数 > 1，即报
+      //   chain-base-drift（不要求其他文件无重置段——两个重置变体并存同样属 base 漂移）。
+      if (resetCount > 0 && files.length > 1) findings.push({ dir: dirName, chain: stem, finding: 'chain-base-drift', detail: 'reset-variants-coexist' });
+    }
+  }
+  // 派发熔断域收敛当前链：给定 chainBase 时 findings 只承载当前链违规，其余链违规
+  //   落入 diagnostics（诊断，不阻断当前派发）；未给定 chainBase 时全链并入 findings。
+  if (typeof chainBase === 'string' && chainBase !== '') {
+    const current = findings.filter((f) => f.chain === chainBase);
+    const other = findings.filter((f) => f.chain !== chainBase);
+    return { findings: current, diagnostics: other, notes };
+  }
+  return { findings, diagnostics: [], notes };
+}
+// 主入口（只读、零副作用）：入参校验 fail-closed（throw → 处理器 isError）；期望值单源＝契约锚。
+function validateReportSemantics(opts) {
+  const o = opts || {};
+  const role = o.role;
+  if (role !== 'plan-reviewer' && role !== 'pr-reviewer') {
+    throw new Error('role 必须为 plan-reviewer|pr-reviewer');
+  }
+  const reportText = o.reportText;
+  if (typeof reportText !== 'string') throw new Error('reportText 必须为字符串');
+  if (reportText.trim() === '') throw new Error('reportText 不得为空');
+  if (Buffer.byteLength(reportText, 'utf8') > REPORT_SEM_MAX_BYTES) throw new Error('reportText 超 2MB（防滥用上限）');
+  const planText = o.planText;
+  if (role === 'plan-reviewer') {
+    if (typeof planText !== 'string') throw new Error('role=plan-reviewer 必须携带 planText（字符串）——实数对账与豁免判定依赖计划上下文，缺参不收（fail-closed）');
+    if (Buffer.byteLength(planText, 'utf8') > REPORT_SEM_MAX_BYTES) throw new Error('planText 超 2MB（防滥用上限）');
+  } else if (planText !== undefined && typeof planText !== 'string') {
+    throw new Error('planText 必须为字符串');
+  }
+  const view = reportSemLineView(reportText);
+  // 纯 local 报告不在校验域（沿用 validate_report_contract LOCAL_ONLY 先例）；
+  //   若同时出现终稿判定字段，则不得豁免，按终稿规则裁决。
+  const hasLocalMarker = view.some((e) => e.bare === 'LOCAL_GO' || e.bare === 'LOCAL_NO-GO');
+  const finalDecisionKeys = ['VERDICT', 'SEMANTIC_PASS', 'TRUTH_PASS', 'SHADOW_PASS', 'ATTACKS', 'PENETRATIONS', 'REWORK'];
+  const hasFinalDecision = finalDecisionKeys.some((k) => reportSemEffectiveValue(view, REPORT_SEM_KEYS[k]) !== null);
+  if (hasLocalMarker && !hasFinalDecision) {
+    return { pass: true, role, gates: { enabled: [], outOfDomain: [] }, violations: [], chainViolations: [], notes: ['LOCAL_ONLY'] };
+  }
+  const planDomain = role === 'plan-reviewer';
+  const enabled = ['pass-partial-go', 'chain-order', 'stray-line', 'unclosed-fence'];
+  const outOfDomain = ['zero-finding-go', 'ledger-reconcile', 'echo-risk', 'pen-citation'];
+  if (planDomain) {
+    enabled.push('zero-finding-go', 'ledger-reconcile', 'echo-risk', 'pen-citation');
+    outOfDomain.length = 0;
+  }
+  const violations = [];
+  // 未闭合围栏判红（body-shared-plan-reviewer.md {{g130}}「代码围栏必须闭合，未闭合判红」；
+  //   与 report-value-semantics.md 第一.2 节同口径）：报告扫描结束时围栏仍未闭合即违规，带开启行号；
+  //   已闭合围栏内示例行仍不参与判定（上方 view 已掩蔽）。local 报告已在早退分支豁免。
+  if (view.unclosedFence) {
+    violations.push({ gate: 'unclosed-fence', line: view.unclosedFence, message: '代码围栏未闭合（开启于第 ' + view.unclosedFence + ' 行，扫描结束仍未闭合）——报告完整性违规，判红' });
+  }
+  if (view.bodyUnparsable) {
+    violations.push({ gate: 'body-unparsable', message: '正文含跨行代码跨度退化标记（不可解析）——fail-closed 拒收，不采信判定行' });
+  }
+  const verdict = reportSemEffectiveValue(view, REPORT_SEM_KEYS.VERDICT);
+  const isGo = verdict !== null && verdict.value === 'GO';
+  const attacks = reportSemEffectiveValue(view, REPORT_SEM_KEYS.ATTACKS);
+  // ① partial×GO（三闸按角色域路由）：域内 partial 与生效 GO 并存即红；值域外取值走退回语义不入本闸。
+  if (isGo) {
+    for (const key of planDomain ? ['SHADOW_PASS'] : ['SEMANTIC_PASS', 'TRUTH_PASS']) {
+      const eff = reportSemEffectiveValue(view, REPORT_SEM_KEYS[key]);
+      if (eff && eff.value !== 'done') {
+        violations.push({ gate: 'pass-partial-go', line: eff.n, message: key + '=' + eff.value + ' 非 done 却与 VERDICT: GO 并存——partial 严禁出具 GO' });
+      }
+    }
+  }
+  // ② 零发现 GO（计划域）：ATTACKS=0×GO 禁（ATTACK_SURFACE=N/A × 非执法类豁免）；ZERO_FINDING_ESCALATED×GO 禁。
+  if (planDomain) {
+    if (isGo && attacks && Number(attacks.value) === 0) {
+      const planView = reportSemLineView(planText);
+      // 正式声明行形态（契约锚 §四② 豁免条）：ATTACK_SURFACE=N/A 须以独立子句出现——按句读切分后
+      //   子句内容即 token（允许「本计划/声明/宣告」前缀）。散文引用与否定说明（不得引用/不声明/
+      //   无声明类）不构成豁免声明；形态非正式即不豁免（fail-closed：零攻击闸仍红）。
+      // 声明前缀须来自 Text 节点：仅遍历 inlines 的 Text 节点（CodeSpan/HtmlInline/
+      //   HtmlComment/Unparsed 不贡献声明）。跨行 CodeSpan 延续行整行 raw 冒充声明的路径封死。
+      const hasNa = planView.some((e) => !e.fenced && Array.isArray(e.inlines)
+        && e.inlines.some((n) => n.type === 'Text'
+          && n.value.replace(/^\s*[-*+](?=\s)/, '').split(/[，。；：、,;:（）()]/)
+            .some((c) => /^(?:本计划)?(?:声明|宣告)?\s*ATTACK_SURFACE=N\/A[。.!?！]?$/.test(c.trim()))));
+      const enforcement = reportSemEnforcementHint(planText);
+      if (!(hasNa && !enforcement)) {
+        violations.push({ gate: 'zero-attack-go', line: attacks.n, message: 'ATTACKS=0 与 VERDICT: GO 并存——零发现不豁免；执法类计划不得借 ATTACK_SURFACE=N/A 豁免' });
+      }
+    }
+    const zeroEsc = view.find((e) => !e.fenced && e.bare !== null && REPORT_SEM_ZERO_ESC_RE.test(e.bare));
+    if (isGo && zeroEsc) {
+      violations.push({ gate: 'zero-finding-escalated-go', line: zeroEsc.n, message: 'ZERO_FINDING_ESCALATED 与 VERDICT: GO 并存——须改判 ESCALATE_TO_HUMAN，不得以 ECHO-RISK 结案' });
+    }
+  }
+  // ③ 台账实数对账（计划域）：声明值＝围栏外登记行实数；方言禁混用；序号禁重复；执法类无台账 fail-closed。
+  let attackRows1 = null;
+  let attackRows2 = null;
+  if (planDomain) {
+    attackRows1 = [];
+    attackRows2 = [];
+    for (const e of view) {
+      if (e.fenced) continue;
+      // 列表方言取 text（剥列表符）匹配；表格方言取 visible（注释内表格行不参与判定）。
+      //   采集时只做方言识别与序号提取；字段切分在 ⑤ 消费原始 tokens（不重词法化）。
+      const m1 = REPORT_SEM_ATTACK_ROW_RE.exec(e.text);
+      if (m1) { attackRows1.push({ n: e.n, seq: Number(m1[1]), inlines: e.inlines, list: true }); continue; }
+      const m2 = REPORT_SEM_ATTACK_TABLE_RE.exec(e.visible);
+      if (m2) attackRows2.push({ n: e.n, seq: Number(m2[1]), inlines: e.inlines, list: false });
+    }
+    if (attackRows1.length > 0 && attackRows2.length > 0) {
+      const first = (attackRows1.length <= attackRows2.length ? attackRows2 : attackRows1)[0];
+      violations.push({ gate: 'attack-dialect-mixed', line: first.n, message: '同报告混用两种攻击行登记方言——二选一方言，禁混用' });
+    }
+    for (const rows of [attackRows1, attackRows2]) {
+      const seen = new Set();
+      for (const r of rows) {
+        if (seen.has(r.seq)) violations.push({ gate: 'attack-seq-duplicate', line: r.n, message: '攻击行序号=' + r.seq + ' 重复——计数灌水禁止' });
+        seen.add(r.seq);
+      }
+    }
+    const actual = attackRows1.length + attackRows2.length;
+    if (attacks && Number(attacks.value) !== actual) {
+      violations.push({ gate: 'attack-count-mismatch', line: attacks.n, message: 'ATTACKS=' + attacks.value + ' 声明值与围栏外登记攻击行实数 ' + actual + ' 不符（自声明形态被同一闸覆盖）' });
+    }
+    if (!attacks && actual === 0 && reportSemEnforcementHint(planText)) {
+      violations.push({ gate: 'ledger-section-missing', message: '计划为执法类，报告既无登记攻击行亦无 ATTACKS= 声明行——对账不可完成，fail-closed 拒收不放行' });
+    }
+  }
+  // ④ ECHO-RISK（计划域）：PROBE=OFFLINE×GO×ATTACKS>0 无 ECHO-RISK 标注禁（ATTACKS=0 由②封死）。
+  if (planDomain && isGo && attacks && Number(attacks.value) > 0) {
+    const offline = view.find((e) => !e.fenced && e.bare !== null && REPORT_SEM_OFFLINE_RE.test(e.bare));
+    const echo = view.some((e) => !e.fenced && e.bare !== null && REPORT_SEM_ECHO_RE.test(e.bare));
+    if (offline && !echo) {
+      violations.push({ gate: 'echo-risk-missing', line: offline.n, message: 'PROBE=OFFLINE 且 GO 未标注 ECHO-RISK——零实弹纸面放行必须向人类明示风险' });
+    }
+  }
+  // ⑤ PEN 计数对账与逐项引用闸（计划域）：计数对账不以登记行非空为条件——零登记行按零击穿
+  //   核对（②需显式 ATTACKS=0 行、③仅执法类，「无 ATTACKS= 行＋零登记行＋PEN>0」形态由本闸
+  //   补对账，非双写）；击穿以登记攻击行的「判定=击穿」实数为权威，声明 PENETRATIONS 须与实数
+  //   一致；E 引用/引用覆盖闸仅在存在击穿行时生效，不因声明为 0 而跳过、也不对零击穿行空转。
+  const pen = reportSemEffectiveValue(view, REPORT_SEM_KEYS.PENETRATIONS);
+  // 锚 §四⑤：计数对账域＝planDomain 全域（零登记行按 breachCount=0 核对）；引用闸域＝击穿行在场。
+  if (planDomain && attackRows1 !== null) {
+    const allRows = attackRows1.concat(attackRows2);
+    const breachRows = allRows.filter((r) => {
+      // 击穿实数只认攻击行的唯一「判定」字段：从唯一一次词法化的原始 token 流切分，
+      //   两方言同口径取字段，SPAN 内管道与转义管道不切格；判定字段须恰出现一次——
+      //   重复判定字段取首个会漏计击穿，判红（attack-verdict-duplicate）；缺失/值域外同样 fail-closed。
+      const fields = reportSemSplitAttackFields(r.inlines, r.list);
+      const verdictFields = fields.filter((c) => /^判定\s*[=＝]/.test(c));
+      if (verdictFields.length > 1) {
+        violations.push({ gate: 'attack-verdict-duplicate', line: r.n, message: '攻击行判定字段出现 ' + verdictFields.length + ' 次——判定须唯一，重复字段无法确定击穿实数，fail-closed 拒收' });
+        return false;
+      }
+      const verdict = verdictFields.length === 1 ? verdictFields[0].replace(/^判定\s*[=＝]\s*/, '').trim() : '';
+      const v = verdict.replace(/（[^）]*）$/, '').trim();
+      // fail-closed：判定字段缺失或值域外（契约闭集 击穿|拦截|仅推演）不得默认算「非击穿」——
+      //   否则 PENETRATIONS=0 可对账通过、E 引用闸不触发，漏掉真实击穿。
+      if (v !== '击穿' && v !== '拦截' && v !== '仅推演') {
+        violations.push({ gate: 'attack-verdict-unknown', line: r.n, message: '攻击行判定字段缺失或值域外（应为 击穿|拦截|仅推演）——无法确定是否击穿，fail-closed 拒收' });
+      }
+      return v === '击穿';
+    });
+    const breachCount = breachRows.length;
+    if (pen && Number(pen.value) !== breachCount) {
+      violations.push({ gate: 'pen-count-mismatch', line: pen.n, message: 'PENETRATIONS=' + pen.value + ' 声明值与登记攻击行判定击穿实数 ' + breachCount + ' 不符' });
+    }
+    if (breachCount > 0) {
+      if (attacks && Number(attacks.value) < breachCount) {
+        violations.push({ gate: 'pen-exceeds-attacks', line: pen ? pen.n : attacks.n, message: '登记击穿数 ' + breachCount + ' 大于声明 ATTACKS=' + attacks.value + '——计数自相矛盾' });
+      }
+      const registeredE = new Set();
+      const eEntries = [];
+      const seenE = new Set();
+      for (const e of view) {
+        if (e.fenced) continue;
+        // E 条目前缀须来自 Text 节点：仅取首段 Text（reportSemLeadingText）；首节点即
+        //   CodeSpan 的行（跨行 CodeSpan 延续行整行 raw）不登记。命中后引用提取仍取
+        //   e.visible/e.text（body 允许行内代码）。
+        const lead = reportSemLeadingText(e.inlines);
+        const mt = REPORT_SEM_E_TABLE_RE.exec(lead);
+        if (mt) { registeredE.add('E' + mt[1]); if (!seenE.has(e.n)) { seenE.add(e.n); eEntries.push({ n: e.n, text: e.visible }); } }
+        if (lead !== '') {
+          const ml = REPORT_SEM_E_LINE_RE.exec(lead.replace(/^\s*[-*+](?=\s)/, '').trim());
+          if (ml) { registeredE.add('E' + ml[1]); if (!seenE.has(e.n)) { seenE.add(e.n); eEntries.push({ n: e.n, text: e.text }); } }
+        }
+      }
+      // 新方向（现役 body-shared-plan-reviewer.md:166）：E 条目值引用其攻击行序号（序号=<n>/A-<n>）；
+      //   攻击行本身不要求反向标注 E 编号。校验方向为 E 条目 → 攻击行序号。
+      const attackSeqs = new Set(allRows.map((r) => String(r.seq)));
+      const citedSeqs = new Set();
+      for (const entry of eEntries) {
+        for (const m of entry.text.matchAll(/(?:序号\s*=|A-)\s*(\d+)/g)) {
+          const seq = m[1];
+          if (attackSeqs.has(seq)) citedSeqs.add(seq);
+          else violations.push({ gate: 'pen-citation-unregistered', line: entry.n, message: 'E 条目引用的攻击行序号 ' + seq + ' 未登记——引用必须指向已登记序号' });
+        }
+      }
+      const uncoveredBreach = breachRows.filter((r) => !citedSeqs.has(String(r.seq)));
+      if (uncoveredBreach.length > 0) {
+        violations.push({ gate: 'pen-citations-insufficient', line: pen ? pen.n : breachRows[0].n, message: 'E 条目引用未覆盖全部判定击穿的攻击行（未覆盖 ' + uncoveredBreach.length + ' 行，击穿实数 ' + breachCount + '）——引用非击穿行不抵扣缺失的击穿引用' });
+      }
+    }
+  }
+  // ⑦ 值域外判定行退回（双角色；仅裸行形态——列表/引用/标题/表格/行内代码承载为勘误合法非锚定形态不触发）。
+  //   裸行判定消费 e.bare（行首注释移除后 0–3 空格缩进的可见行，列表符仍保留故列表行不命中）。
+  const strayKeys = planDomain ? ['VERDICT', 'ATTACKS', 'PENETRATIONS', 'SHADOW_PASS'] : ['VERDICT', 'SEMANTIC_PASS', 'TRUTH_PASS', 'REWORK'];
+  for (const key of strayKeys) {
+    const spec = REPORT_SEM_KEYS[key];
+    for (const e of view) {
+      if (!e.bare?.startsWith(spec.prefix)) continue;
+      const value = e.bare.slice(spec.prefix.length).trim();
+      if (!spec.domain(value)) {
+        violations.push({ gate: 'stray-line', line: e.n, message: key + ' 判定行取值域外（' + value + '）——值域外行不成为生效值（退回末个合法行），逐行报号退回' });
+      }
+    }
+  }
+  // ⑥ 链序熔断（独立轴，双角色）：发现不翻转报告侧 pass；目录读取失败记 note 不炸主判定。
+  //   派发熔断域收敛当前链：给定 chainBase 时 chainViolations 只含当前链违规，
+  //   历史链违规落入 chainDiagnostics（诊断，不阻断当前派发）；未给定则全链并入。
+  const root = typeof o.workspaceRoot === 'string' ? o.workspaceRoot : WORKSPACE;
+  const chain = reportSemChainScan(root, o.chainBase);
+  const result = {
+    pass: violations.length === 0,
+    role,
+    gates: { enabled, outOfDomain },
+    violations,
+    chainViolations: chain.findings,
+  };
+  if (chain.diagnostics && chain.diagnostics.length) result.chainDiagnostics = chain.diagnostics;
+  if (chain.notes.length) result.notes = chain.notes;
+  return result;
+}
+
 function startServer() {
   const handleLine = async (line) => {
     if (!line.trim()) return;
@@ -2188,6 +3098,66 @@ function startServer() {
         id,
         result: {
           tools: [
+            {
+              name: 'validate_report_contract',
+              description: `【机读行校验·只读校验、零副作用】校验报告全文的角色必需机读行字段存在性与条件语义（本实例角色 MCP_ROLE=${ROLE}，两实例均可调）。角色字段表：plan-reviewer＝VERDICT:/ATTACKS=/PENETRATIONS=/SHADOW_PASS=/LEDGER_SCAN=/LEDGER_RECEIPT=；pr-reviewer＝VERDICT:/TRUTH_PASS=/SEMANTIC_PASS=/LEDGER_SCAN=/LEDGER_RECEIPT= 无条件必需，REWORK= 仅生效 VERDICT 行为 NO-GO 时必需（GO 不写），REPLACEMENT_PASS= 在场即校验值域（done|partial:<缺项>）、缺席不判缺失；plan-writer/execution 无必需字段（text 非空即过）。仅服务终稿报告：draft 与 local（LOCAL_GO/LOCAL_NO-GO）不在校验域——输入含 local 标记输出 LOCAL_ONLY 提示且不判缺失。未闭合代码围栏判红（missing 含 UNCLOSED_FENCE，与 body-shared-plan-reviewer.md「代码围栏必须闭合，未闭合判红」一致）。输出 { pass, missing, present }；只证机读行在场与围栏闭合，不判取值语义正确（语义仍归 reviewer）。字段表单源常量注释指向 spec 契约源（body-shared-plan-reviewer/body-shared-pr-reviewer/body-runtime-bootstrap）。`,
+              inputSchema: {
+                type: 'object',
+                properties: {
+                  role: {
+                    type: 'string',
+                    enum: ['plan-writer', 'plan-reviewer', 'pr-reviewer', 'execution'],
+                    description: '报告角色，决定必需机读行字段表。'
+                  },
+                  text: {
+                    type: 'string',
+                    description: '报告全文（≤2MB，超限 isError 防滥用）。'
+                  }
+                },
+                required: ['role', 'text']
+              }
+            },
+            {
+              name: 'validate_report_semantics',
+              description: `【报告值语义裁决·只读、零副作用】终稿复审报告的取值语义裁决（本实例角色 MCP_ROLE=${ROLE}，两实例均可调）。与 validate_report_contract 分域：后者管机读行在场，本工具管值语义——partial×GO 禁令（三闸）、零发现 GO 禁令（ATTACK_SURFACE=N/A × 非执法类豁免）、ATTACKS 声明值×登记实数对账（方言混用/序号重复）、PROBE=OFFLINE×ECHO-RISK、PEN 逐项 E 引用闸、值域外判定行逐行报号退回、未闭合代码围栏判红（带开启行号）、链序熔断（独立轴，只读扫描 .kilo/plans/review/ 与 pr-review/）。角色域路由：plan-reviewer＝全禁令组（planText 必填，缺参 isError fail-closed）；pr-reviewer＝partial×GO 子集＋熔断＋值域外退回（②③④⑤显式裁定空触发域）。local（LOCAL_GO/LOCAL_NO-GO）不在校验域（LOCAL_ONLY）。输出 { pass, role, gates, violations, chainViolations }；链序发现为独立轴、不翻转报告侧 pass。契约单源：spec/anchor-library/report-value-semantics.md。`,
+              inputSchema: {
+                type: 'object',
+                properties: {
+                  role: {
+                    type: 'string',
+                    enum: ['plan-reviewer', 'pr-reviewer'],
+                    description: '报告角色，决定禁令域路由与值域外退回键集。'
+                  },
+                  reportText: {
+                    type: 'string',
+                    description: '报告全文（≤2MB，超限 isError 防滥用）。'
+                  },
+                  planText: {
+                    type: 'string',
+                    description: '主计划全文——role=plan-reviewer 时必填（缺参 isError，fail-closed）；role=pr-reviewer 时不需要（≤2MB，超限 isError 防滥用）。'
+                  },
+                  chainBase: {
+                    type: 'string',
+                    description: '当前任务所属审查链的 stem（如 20261220-demo）；给定后 chainViolations 只含当前链违规、历史链违规落入 chainDiagnostics（诊断，不阻断当前派发）；缺省时全链并入 chainViolations（向后兼容）。'
+                  }
+                },
+                required: ['role', 'reportText']
+              }
+            },
+            {
+              name: 'derive_risk_tier',
+              description: `【风险档位推导·只读、零副作用】RISK_BASIS 的安装态机器消费入口（反纸面闭环：档位判定必须锚在本工具输出上，dev 态等价实现 checks/governance-schema.mjs deriveRiskBasisFromPlan，一致性由 checks/risk-tier-parity-selftest.mjs 常驻对账）。输入计划全文，从 Files 表确定性推导档位：输出 { declared, basis, tier, mismatch, reasons }——declared=计划头 RISK_BASIS 声明（缺省 null）；basis=推导基线行；tier=ROUTINE|GOVERNED（缺参/冲突/无文件/解析失败一律 GOVERNED，只升不降）；mismatch=声明与推导冲突（true 即 RISK_TIER_MISMATCH）。消费时机：plan-reviewer/pr-reviewer 定档第一步必调，plan-writer 起草期同源推导；pack 加载、13 项核查、报告字段契约深度均锚在 tier 上。`,
+              inputSchema: {
+                type: 'object',
+                properties: {
+                  planText: {
+                    type: 'string',
+                    description: '计划全文（≤2MB，超限 isError 防滥用）。'
+                  }
+                },
+                required: ['planText']
+              }
+            },
             {
               name: 'exec_guarded_command',
               description: `【统一受控终端执行通道】在《命令边界总表》与本实例角色（env MCP_ROLE=${ROLE}）约束下安全执行终端命令。main 实例一律按最严档（plan）执法；结构闸/黑名单/禁入恒先于模式；subagent 实例恒定最严（灰区静默 deny）。绝不弹窗。Windows 下自动分流 Git Bash / pwsh（含 PortableGit 自动探测与降级可见化；支持 MCP_GIT_BASH / MCP_PWSH 显式钉路径）。`,
@@ -3339,6 +4309,144 @@ function startServer() {
         }
         return;
       }
+      // validate_report_contract：机读行契约校验（只读零副作用：无写面、无路径锁面、无审计面；
+      //   输入 text 避免文件读取的路径校验复杂度）。角色必需机读行字段表为工具内常量（单源在文件内），
+      //   契约源：spec/blocks/body-shared-plan-reviewer.md（{{g130}} 尾部四行＋LEDGER 两行经
+      //   body-runtime-bootstrap 风险输入段）、spec/blocks/body-shared-pr-reviewer.md（{{g102}}）、
+      //   spec/blocks/body-runtime-bootstrap.md（风险输入段 LEDGER 最小字段契约）。
+      if (toolName === 'validate_report_contract') {
+        const REPORT_ROLES = ['plan-writer', 'plan-reviewer', 'pr-reviewer', 'execution'];
+        const role = args.role;
+        const text = typeof args.text === 'string' ? args.text : null;
+        if (!REPORT_ROLES.includes(role) || text === null) {
+          send({ jsonrpc: '2.0', id, result: { isError: true, content: [{ type: 'text', text: '[validate_report_contract 拒绝] role 必须为 plan-writer|plan-reviewer|pr-reviewer|execution 且 text 必须为字符串。' }] } });
+          return;
+        }
+        if (Buffer.byteLength(text, 'utf8') > 2 * 1024 * 1024) {
+          send({ jsonrpc: '2.0', id, result: { isError: true, content: [{ type: 'text', text: '[validate_report_contract 拒绝] text 超 2MB（防滥用上限）。' }] } });
+          return;
+        }
+        // 识别视图单源＝reportSemLineView（唯一解析器 IR——旧内联围栏态机删除）：围栏与注释
+        //   不可见行不进入 lines 判定面（F11 同契约 mcp 侧：注释掩蔽字段判缺）；未闭合围栏闸
+        //   保持注释盲（view.unclosedFence，{{g130}}）。lines 取 bare（行首注释移除后保留列表
+        //   符的可见行）——列表/引用承载不构成生效字段在场。
+        const semView = reportSemLineView(text);
+        const lines = semView.flatMap((e) => e.bare === null ? [] : [e.bare]);
+        const unclosedFence = semView.unclosedFence > 0;
+        const REQUIRED_FIELDS = {
+          'plan-reviewer': ['VERDICT:', 'ATTACKS=', 'PENETRATIONS=', 'SHADOW_PASS=', 'LEDGER_SCAN=', 'LEDGER_RECEIPT='],
+          'pr-reviewer': ['VERDICT:', 'TRUTH_PASS=', 'SEMANTIC_PASS=', 'LEDGER_SCAN=', 'LEDGER_RECEIPT='],
+          'plan-writer': [],
+          'execution': [],
+        };
+        const notes = [];
+        const isLocalReport = lines.some((l) => l === 'LOCAL_GO' || l === 'LOCAL_NO-GO');
+        const hasFinalDecision = Object.keys(REQUIRED_FIELDS).some((r) => REQUIRED_FIELDS[r].some((field) => lines.some((l) => l.startsWith(field))));
+        // 纯 local 报告不在校验域；与终稿判定字段同现时不得豁免，必须按终稿字段契约判定。
+        if (isLocalReport && !hasFinalDecision) {
+          // local 报告（LOCAL_GO/LOCAL_NO-GO）不在校验域：附 LOCAL_ONLY 提示且不判缺失。
+          notes.push('LOCAL_ONLY');
+          send({ jsonrpc: '2.0', id, result: { content: [{ type: 'text', text: JSON.stringify({ pass: true, missing: [], present: [], notes, LOCAL_ONLY: true }) }] } });
+          return;
+        }
+        const missing = [];
+        const present = [];
+        // 必需判定字段须有合法生效值才算在场：`- VERDICT: INVALID` 等列表勘误行剥符后
+        //   仅前缀命中不算——非法值既不满足在场契约，语义侧又不报值域外，双闸同放行是漏检面。
+        const FIELD_VALUE_OK = {
+          'VERDICT:': (v) => /^(?:GO|NO-GO|ESCALATE_TO_HUMAN)$/.test(v),
+          'ATTACKS=': (v) => /^\d+$/.test(v),
+          'PENETRATIONS=': (v) => /^\d+$/.test(v),
+          'SHADOW_PASS=': (v) => v === 'done' || /^partial:\S+$/.test(v),
+          'TRUTH_PASS=': (v) => v === 'done' || /^partial:\S+$/.test(v),
+          'SEMANTIC_PASS=': (v) => v === 'done' || /^partial:\S+$/.test(v),
+          'LEDGER_SCAN=': (v) => /^\d+$/.test(v),
+          'LEDGER_RECEIPT=': (v) => v.length > 0,
+        };
+        for (const field of REQUIRED_FIELDS[role]) {
+          const at = lines.reduce((last, l, i) => (l.startsWith(field) ? i : last), -1);
+          const ok = at >= 0 && FIELD_VALUE_OK[field](lines[at].slice(field.length).trim());
+          if (ok) present.push(field);
+          else missing.push(field);
+        }
+        if (role === 'pr-reviewer') {
+          // 生效 VERDICT 行＝围栏外独立整行、行尾仅容忍空白、取最后一次出现、勘误引用不计——
+          //   取最后一次 startsWith('VERDICT:') 的行；NO-GO 时 REWORK= 必需（GO 不写 REWORK）。
+          const verdictLine = (() => {
+            for (let i = lines.length - 1; i >= 0; i -= 1) {
+              if (lines[i].startsWith('VERDICT:') && FIELD_VALUE_OK['VERDICT:'](lines[i].slice('VERDICT:'.length).trim())) return lines[i];
+            }
+            return null;
+          })();
+          const verdictValue = verdictLine ? verdictLine.slice('VERDICT:'.length).trim() : null;
+          const hasRework = lines.some((l) => l.startsWith('REWORK=') && /^(?:IN_PLACE|HUMAN_CLEAN)$/.test(l.slice('REWORK='.length).trim()));
+          if (verdictValue === 'NO-GO' && !hasRework) missing.push('REWORK=');
+          else if (hasRework && verdictValue !== 'NO-GO' && !missing.includes('REWORK=')) present.push('REWORK=');
+          // REPLACEMENT_PASS=：校验器无计划上下文，降级为「在场即校验值域、缺席不判缺失」。
+          const replLine = lines.find((l) => l.startsWith('REPLACEMENT_PASS='));
+          if (replLine) {
+            const replValue = replLine.slice('REPLACEMENT_PASS='.length).trim();
+            if (replValue === 'done' || /^partial:\S+/.test(replValue)) present.push('REPLACEMENT_PASS=');
+            else missing.push('REPLACEMENT_PASS=');
+          }
+        }
+        if (text.trim() === '') missing.push('TEXT');
+        // 未闭合围栏判红（{{g130}}「代码围栏必须闭合，未闭合判红」）：与 'TEXT' 同型——非字段缺失但
+        //   同走 missing 通道使 pass=false，回执可见。local 报告不在校验域（上方 LOCAL_ONLY 早退）。
+        if (unclosedFence) missing.push('UNCLOSED_FENCE');
+        const pass = missing.length === 0;
+        send({ jsonrpc: '2.0', id, result: { content: [{ type: 'text', text: JSON.stringify({ pass, missing, present, ...(notes.length ? { notes } : {}) }) }] } });
+        return;
+      }
+      // validate_report_semantics：报告值语义裁决（只读零副作用；契约单源 spec/anchor-library/report-value-semantics.md）。
+      //   与 validate_report_contract 分域：后者管机读行在场，本工具管取值语义。入参校验与 derive_risk_tier 同型
+      //   （isError fail-closed）；判定体＝validateReportSemantics 纯函数（工作区根锁定链序扫描传 WORKSPACE）。
+      if (toolName === 'validate_report_semantics') {
+        const SEM_ROLE = args.role;
+        const SEM_REPORT = typeof args.reportText === 'string' ? args.reportText : null;
+        if ((SEM_ROLE !== 'plan-reviewer' && SEM_ROLE !== 'pr-reviewer') || SEM_REPORT === null) {
+          send({ jsonrpc: '2.0', id, result: { isError: true, content: [{ type: 'text', text: '[validate_report_semantics 拒绝] role 必须为 plan-reviewer|pr-reviewer 且 reportText 必须为字符串。' }] } });
+          return;
+        }
+        if (SEM_ROLE === 'plan-reviewer' && typeof args.planText !== 'string') {
+          send({ jsonrpc: '2.0', id, result: { isError: true, content: [{ type: 'text', text: '[validate_report_semantics 拒绝] role=plan-reviewer 必须携带 planText（字符串）——实数对账与豁免判定依赖计划上下文，缺参不收（fail-closed）。' }] } });
+          return;
+        }
+        if (Buffer.byteLength(SEM_REPORT, 'utf8') > REPORT_SEM_MAX_BYTES
+          || (typeof args.planText === 'string' && Buffer.byteLength(args.planText, 'utf8') > REPORT_SEM_MAX_BYTES)) {
+          send({ jsonrpc: '2.0', id, result: { isError: true, content: [{ type: 'text', text: '[validate_report_semantics 拒绝] reportText/planText 超 2MB（防滥用上限）。' }] } });
+          return;
+        }
+        try {
+          const out = validateReportSemantics({ role: SEM_ROLE, reportText: SEM_REPORT, planText: args.planText, workspaceRoot: WORKSPACE, chainBase: args.chainBase });
+          send({ jsonrpc: '2.0', id, result: { content: [{ type: 'text', text: JSON.stringify(out) }] } });
+        } catch (err) {
+          send({ jsonrpc: '2.0', id, result: { isError: true, content: [{ type: 'text', text: '[validate_report_semantics 拒绝] ' + String(err && err.message || err) }] } });
+        }
+        return;
+      }
+      // derive_risk_tier：风险档位推导（只读零副作用；RISK_BASIS 安装态机器消费入口）。
+      //   推导实现=deriveRiskTierFromPlan（本文件顶部区块），与 dev 态 checks/governance-schema.mjs
+      //   deriveRiskBasisFromPlan 同规则，一致性由 checks/risk-tier-parity-selftest.mjs 常驻对账。
+      if (toolName === 'derive_risk_tier') {
+        const planText = typeof args.planText === 'string' ? args.planText : null;
+        if (planText === null) {
+          send({ jsonrpc: '2.0', id, result: { isError: true, content: [{ type: 'text', text: '[derive_risk_tier 拒绝] planText 必须为字符串。' }] } });
+          return;
+        }
+        if (Buffer.byteLength(planText, 'utf8') > 2 * 1024 * 1024) {
+          send({ jsonrpc: '2.0', id, result: { isError: true, content: [{ type: 'text', text: '[derive_risk_tier 拒绝] planText 超 2MB（防滥用上限）。' }] } });
+          return;
+        }
+        try {
+          // 快速路径优先：清洁 ROUTINE 计划直接返回（零 AST）；其余回退全文推导（懒加载重型模块）。
+          const out = deriveRiskTierFast(planText) || deriveRiskTierFromPlan(planText);
+          send({ jsonrpc: '2.0', id, result: { content: [{ type: 'text', text: JSON.stringify(out) }] } });
+        } catch (err) {
+          send({ jsonrpc: '2.0', id, result: { isError: true, content: [{ type: 'text', text: '[derive_risk_tier 拒绝] 推导失败：' + String(err && err.message || err) } ] } });
+        }
+        return;
+      }
       // append_scoped_file：增量追加原语（持同目录 O_EXCL 锁；免全文回读取锚；release-before-send）
       if (toolName === 'append_scoped_file') {
         const _ma = params?._meta || {};
@@ -4462,6 +5570,20 @@ function sandboxExec(command, opts) {
 module.exports = {
   auditCommand,
   deriveGateType,
+  validateReportSemantics,
+  // 风险档位推导测试面：快速路径（零 AST）与全文推导（懒加载重型 AST）双入口导出供
+  //   ast 分层自检直驱（先例：risk 解析面导出供单元级直驱）。
+  deriveRiskTierFast,
+  deriveRiskTierFromPlan,
+  // 风险解析测试面（RISK-TIER-CORE 区函数声明）：riskMaskComments 在 mcp 侧无手写消费方，
+  // 导出供单元级直驱（先例：quarantineScopedLock「导出供单元级状态模型测试直驱」）；
+  // report-semantics-selftest 直驱钉区域行为（防 dev↔mcp 漂移）。
+  riskFencePairs,
+  riskMaskComments,
+  riskVisibleText,
+  riskParseIssues,
+  riskUnclosedMask,
+  riskBodyUnparsable,
   hardenGitDiffCommand,
   loadPolicy,
   signPolicy,

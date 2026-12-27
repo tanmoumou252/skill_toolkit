@@ -1536,8 +1536,95 @@ async function main() {
     check('honeypot-retired-no-stderr-hit', !sessPlan.stderr.includes('HONEYPOT-HIT'));
     const toolNames = (sessPlan.responses[5]?.tools || []).map((t) => t.name);
     check('retired-absent-from-list', !['write_plan', 'write_review_report', 'write_pr_review_report'].some((n) => toolNames.includes(n)));
-    check('new-tools-registered', ['lease_acquire', 'lease_release', 'ledger_scan', 'append_scoped_file'].every((n) => toolNames.includes(n)), 'got=' + toolNames.join(','));
+    check('new-tools-registered', ['lease_acquire', 'lease_release', 'ledger_scan', 'append_scoped_file', 'derive_risk_tier', 'validate_report_semantics'].every((n) => toolNames.includes(n)), 'got=' + toolNames.join(','));
     sessPlan.cleanup(); cleanDir(tmp);
+  }
+
+  // —— derive_risk_tier：RISK_BASIS 安装态机器消费入口（真实 server 端到端：注册 + 行为 + 退化输入）——
+  //   推导语义由 checks/risk-tier-parity-selftest.mjs 对账单源锁定；此处只证安装态入口真实可达：
+  //   tools/list 注册在场、合法调用返回 {declared,basis,tier,mismatch,reasons}、非法入参 isError、
+  //   声明与推导冲突时 mismatch=true 且档位只升不降。
+  {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'mcp-risktier-'));
+    const planText = [
+      'RISK_BASIS=1|否|否|否|否',
+      '',
+      '## Files',
+      '',
+      '| 动作 | 文件 |',
+      '| --- | --- |',
+      '| Modify | `docs/a.md` |',
+      '',
+      '无工作区外副作用',
+      '',
+    ].join('\n');
+    const overPlan = [
+      'RISK_BASIS=1|否|否|否|否',
+      '',
+      '## Files',
+      '',
+      '| 动作 | 文件 |',
+      '| --- | --- |',
+      '| Modify | `docs/a.md` |',
+      '| Create | `docs/b.md` |',
+      '| Modify | `docs/c.md` |',
+      '| Create | `docs/d.md` |',
+      '',
+      '无工作区外副作用',
+      '',
+    ].join('\n');
+    const sess = await runSession({ role: 'main', workdir: tmp, actions: [
+      { id: 1, listTools: true },
+      { id: 2, tool: 'derive_risk_tier', args: { planText } },
+      { id: 3, tool: 'derive_risk_tier', args: { planText: 123 } },
+      { id: 4, tool: 'derive_risk_tier', args: { planText: overPlan } },
+    ] });
+    const names = (sess.responses[1]?.tools || []).map((t) => t.name);
+    check('derive-risk-tier-registered', names.includes('derive_risk_tier'), 'got=' + names.join(','));
+    let out2;
+    try { out2 = JSON.parse(sess.responses[2]?.content?.[0]?.text || '{}'); } catch { out2 = null; }
+    check('derive-risk-tier-routine',
+      out2 && out2.tier === 'ROUTINE' && out2.basis === 'RISK_BASIS=1|否|否|否|否' && out2.mismatch === false && out2.declared === '1|否|否|否|否',
+      JSON.stringify(sess.responses[2]));
+    check('derive-risk-tier-invalid-args', sess.responses[3]?.isError === true, JSON.stringify(sess.responses[3]));
+    let out4;
+    try { out4 = JSON.parse(sess.responses[4]?.content?.[0]?.text || '{}'); } catch { out4 = null; }
+    check('derive-risk-tier-governed-mismatch',
+      out4 && out4.tier === 'GOVERNED' && out4.mismatch === true && out4.basis === 'RISK_BASIS=4|是|否|否|否',
+      JSON.stringify(sess.responses[4]));
+    sess.cleanup(); cleanDir(tmp);
+  }
+
+  // —— 快速模式 AST 分层（计划 20261226221215）：干净子进程 require plan-governor.js 后
+  //   require.cache 不得含重型模块 plan-governor-ast.cjs；ROUTINE 声明走快速路径仍不加载；
+  //   GOVERNED/回退声明才经全文推导懒加载。子进程脚本落临时文件驱动（同进程缓存污染不可断言）。
+  {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'mcp-ast-split-'));
+    try {
+      const childScript = [
+        "const pg = require(process.argv[2]);",
+        "const astName = 'plan-governor-ast.cjs';",
+        "const loaded = () => Object.keys(require.cache).some((k) => k.split(/[\\\\/]/).join('/').endsWith(astName));",
+        "const routinePlan = ['RISK_BASIS=1|否|否|否|否','','## Files','','| 动作 | 文件 |','| --- | --- |','| Modify | `docs/a.md` |','','无工作区外副作用',''].join('\\n');",
+        "const governedPlan = ['RISK_BASIS=16|是|否|否|是','','## Files','','| 动作 | 文件 |','| --- | --- |','| Modify | `mcp/plan-governor.js` |','','无工作区外副作用',''].join('\\n');",
+        "if (loaded()) { console.log('AST-LOADED-AT-REQUIRE'); process.exit(1); }",
+        "if (typeof pg.deriveRiskTierFast !== 'function' || typeof pg.deriveRiskTierFromPlan !== 'function') { console.log('FAST-API-MISSING'); process.exit(1); }",
+        "const fast = pg.deriveRiskTierFast(routinePlan);",
+        "if (!fast || fast.tier !== 'ROUTINE' || fast.mismatch !== false || fast.declared !== '1|否|否|否|否') { console.log('FAST-FAIL ' + JSON.stringify(fast)); process.exit(1); }",
+        "if (loaded()) { console.log('AST-LOADED-BY-FAST'); process.exit(1); }",
+        "if (pg.deriveRiskTierFast(governedPlan) !== null) { console.log('GOVERNED-SHOULD-FALLBACK'); process.exit(1); }",
+        "const full = pg.deriveRiskTierFromPlan(governedPlan);",
+        "if (!full || full.tier !== 'GOVERNED') { console.log('FULL-FAIL ' + JSON.stringify(full)); process.exit(1); }",
+        "if (!loaded()) { console.log('AST-NOT-LOADED-BY-FULL'); process.exit(1); }",
+        "console.log('AST-SPLIT-OK');",
+      ].join('\n');
+      const scriptFile = path.join(tmp, 'ast-split-child.cjs');
+      fs.writeFileSync(scriptFile, childScript, 'utf8');
+      const r = spawnSync(process.execPath, [scriptFile, SERVER], { encoding: 'utf8', timeout: 60000 });
+      check('ast-split-fast-mode-no-heavy-load',
+        r.status === 0 && /AST-SPLIT-OK/.test(r.stdout || ''),
+        'status=' + r.status + ' stdout=' + String(r.stdout || '').trim() + ' stderr=' + String(r.stderr || '').trim());
+    } finally { cleanDir(tmp); }
   }
 
   // —— 新工具注册对账 - lease/ledger/append/resume ——
@@ -1955,7 +2042,9 @@ async function main() {
       { id: 2, tool: 'debug_identity_echo', args: {}, meta: { runtime_scope: 'subagent', origin: 'probe-suite', report_path: '.kilo/plans/pr-review/x.md', session_id: 'sid-x', lease_sid: 'lease-x' } }
     ] });
     const onNames = (sessOn.responses[1]?.tools || []).map((t) => t.name);
-    check('probe-on-list-present', onNames.includes('debug_identity_echo') && onNames.length === 10 + 1, 'got=' + onNames.length);
+    // 13 基础工具（validate_report_contract + validate_report_semantics + derive_risk_tier + exec ×2 + lease ×2 + ledger + append + write/edit/verify）
+    //   ＋1 探针工具——由注册契约推导，非抄录实现输出。
+    check('probe-on-list-present', onNames.includes('debug_identity_echo') && onNames.length === 13 + 1, 'got=' + onNames.length);
     const echo = (() => { try { return JSON.parse(sessOn.responses[2]?.content?.[0]?.text || '{}'); } catch { return {}; } })();
     check('probe-on-echo-role', echo.role === 'main' && echo.envMcpRole === 'main' && echo.transport === 'stdio', JSON.stringify(echo.role) + '/' + JSON.stringify(echo.transport));
     check('probe-on-echo-clientinfo', echo.clientInfo && echo.clientInfo.name === 'codebuddy-main-probe', JSON.stringify(echo.clientInfo));
@@ -3185,6 +3274,14 @@ async function main() {
     check('webui-structure-gates-count-15', gateCount === 15, 'got=' + gateCount);
     check('webui-client-no-stale-gate-count', !clientGateSrc.includes('14 族'), 'stale14=' + (clientGateSrc.match(/14 族/g) || []).length);
     check('webui-client-says-15-gates', clientGateSrc.includes('15 族'), 'says15=' + (clientGateSrc.match(/15 族/g) || []).length);
+  }
+
+  // —— W6：WebUI 零外网依赖——webui-client.html 不得引用 fonts.googleapis / fonts.gstatic
+  //   （外网字体移除＋系统字体栈本地化；「零网络」口径随之成立）。
+  {
+    const clientFontSrc = fs.readFileSync(path.resolve(here, '..', 'webui-client.html'), 'utf8');
+    const gFonts = (clientFontSrc.match(/fonts\.(?:googleapis|gstatic)\.com/g) || []);
+    check('webui-client-no-external-fonts', gFonts.length === 0, 'external-font-refs=' + gFonts.length);
   }
 
   // —— 宿主身份契约（_meta.report_path 绑定 + 活跃 LEASE 持有人拒绝）——
@@ -4479,6 +4576,267 @@ async function main() {
       if (savedHomeEnv === undefined) delete process.env.HOME; else process.env.HOME = savedHomeEnv;
       delete reqKey.cache[resolvedKey];
       cleanDir(isoHome);
+    }
+  }
+
+  // —— W5：validate_report_contract 机读行契约校验（只读零副作用；期望值由 spec 契约块推导：
+  //    spec/blocks/body-shared-plan-reviewer.md {{g130}}、body-shared-pr-reviewer.md {{g102}}、
+  //    body-runtime-bootstrap.md 风险输入段）——
+  {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'mcp-repcontract-'));
+    let sess = null;
+    let subSess = null;
+    try {
+      sess = await openSession({ role: 'main', workdir: tmp, timeoutMs: 20000 });
+      const callJ = async (args) => {
+        const r = await sess.tool('validate_report_contract', args);
+        if (r.res.__jsonrpcError !== undefined) return { __jsonrpcError: r.res.__jsonrpcError };
+        if (r.res.isError) return { isError: true, text: r.res.content && r.res.content[0] && r.res.content[0].text };
+        try { return JSON.parse(r.res.content[0].text); } catch { return { __raw: r.res.content && r.res.content[0] && r.res.content[0].text }; }
+      };
+      // 缺字段报告：pass=false 且 missing 逐字含缺失字段名（plan-reviewer 六字段）。
+      const miss = await callJ({ role: 'plan-reviewer', text: '正文没有机读行\n' });
+      check('report-contract-plan-reviewer-missing-fields',
+        miss && miss.pass === false && ['VERDICT:', 'ATTACKS=', 'PENETRATIONS=', 'SHADOW_PASS=', 'LEDGER_SCAN=', 'LEDGER_RECEIPT='].every((k) => Array.isArray(miss.missing) && miss.missing.includes(k)),
+        JSON.stringify(miss).slice(0, 300));
+      // 齐全报告：pass=true 且 present 覆盖六字段。
+      const full = await callJ({ role: 'plan-reviewer', text: 'ATTACKS=2\nPENETRATIONS=0\nVERDICT: GO\nSHADOW_PASS=done\nLEDGER_SCAN=0\nLEDGER_RECEIPT=eyJzY2hlbWEiOjF9\n' });
+      check('report-contract-plan-reviewer-complete',
+        full && full.pass === true && Array.isArray(full.present) && full.present.length === 6 && full.missing.length === 0,
+        JSON.stringify(full).slice(0, 300));
+      // pr-reviewer：NO-GO 缺 REWORK= → missing 含 REWORK=；补 REWORK= 后 pass=true；GO 不写 REWORK 照常过。
+      const nogo = await callJ({ role: 'pr-reviewer', text: 'VERDICT: NO-GO\nTRUTH_PASS=done\nSEMANTIC_PASS=done\nLEDGER_SCAN=0\nLEDGER_RECEIPT=r\n' });
+      check('report-contract-pr-reviewer-nogo-requires-rework',
+        nogo && nogo.pass === false && Array.isArray(nogo.missing) && nogo.missing.includes('REWORK='),
+        JSON.stringify(nogo).slice(0, 300));
+      const nogoOk = await callJ({ role: 'pr-reviewer', text: 'VERDICT: NO-GO\nREWORK=IN_PLACE\nTRUTH_PASS=done\nSEMANTIC_PASS=done\nLEDGER_SCAN=0\nLEDGER_RECEIPT=r\n' });
+      check('report-contract-pr-reviewer-nogo-with-rework-pass',
+        nogoOk && nogoOk.pass === true, JSON.stringify(nogoOk).slice(0, 300));
+      // REWORK 仅合法生效值（IN_PLACE/HUMAN_CLEAN）计为在场：值域外值（含列表承载剥符后形态）不满足必需字段。
+      const nogoBadRework = await callJ({ role: 'pr-reviewer', text: 'VERDICT: NO-GO\nREWORK=UNKNOWN\nTRUTH_PASS=done\nSEMANTIC_PASS=done\nLEDGER_SCAN=0\nLEDGER_RECEIPT=r\n' });
+      check('report-contract-pr-reviewer-nogo-invalid-rework-missing',
+        nogoBadRework && nogoBadRework.pass === false && Array.isArray(nogoBadRework.missing) && nogoBadRework.missing.includes('REWORK='),
+        JSON.stringify(nogoBadRework).slice(0, 300));
+      const nogoListBadRework = await callJ({ role: 'pr-reviewer', text: 'VERDICT: NO-GO\n- REWORK=UNKNOWN\nTRUTH_PASS=done\nSEMANTIC_PASS=done\nLEDGER_SCAN=0\nLEDGER_RECEIPT=r\n' });
+      check('report-contract-pr-reviewer-nogo-list-invalid-rework-missing',
+        nogoListBadRework && nogoListBadRework.pass === false && Array.isArray(nogoListBadRework.missing) && nogoListBadRework.missing.includes('REWORK='),
+        JSON.stringify(nogoListBadRework).slice(0, 300));
+      const nogoListOkRework = await callJ({ role: 'pr-reviewer', text: 'VERDICT: NO-GO\n- REWORK=IN_PLACE\nTRUTH_PASS=done\nSEMANTIC_PASS=done\nLEDGER_SCAN=0\nLEDGER_RECEIPT=r\n' });
+      check('report-contract-pr-reviewer-nogo-list-valid-rework-not-effective',
+        nogoListOkRework && nogoListOkRework.pass === false && Array.isArray(nogoListOkRework.missing) && nogoListOkRework.missing.includes('REWORK='),
+        JSON.stringify(nogoListOkRework).slice(0, 300));
+      const go = await callJ({ role: 'pr-reviewer', text: 'VERDICT: GO\nTRUTH_PASS=done\nSEMANTIC_PASS=done\nLEDGER_SCAN=0\nLEDGER_RECEIPT=r\n' });
+      check('report-contract-pr-reviewer-go-without-rework-pass',
+        go && go.pass === true, JSON.stringify(go).slice(0, 300));
+      // REPLACEMENT_PASS：缺席不判缺失（校验器无计划上下文）；在场但值域外 → missing 含 REPLACEMENT_PASS=。
+      const replAbsent = await callJ({ role: 'pr-reviewer', text: 'VERDICT: GO\nTRUTH_PASS=done\nSEMANTIC_PASS=done\nLEDGER_SCAN=0\nLEDGER_RECEIPT=r\n' });
+      check('report-contract-replacement-absent-not-missing', replAbsent && replAbsent.pass === true, JSON.stringify(replAbsent).slice(0, 200));
+      const replBad = await callJ({ role: 'pr-reviewer', text: 'VERDICT: GO\nTRUTH_PASS=done\nSEMANTIC_PASS=done\nLEDGER_SCAN=0\nLEDGER_RECEIPT=r\nREPLACEMENT_PASS=bogus\n' });
+      check('report-contract-replacement-invalid-value-red',
+        replBad && replBad.pass === false && Array.isArray(replBad.missing) && replBad.missing.includes('REPLACEMENT_PASS='),
+        JSON.stringify(replBad).slice(0, 300));
+      const replOk = await callJ({ role: 'pr-reviewer', text: 'VERDICT: GO\nTRUTH_PASS=done\nSEMANTIC_PASS=done\nLEDGER_SCAN=0\nLEDGER_RECEIPT=r\nREPLACEMENT_PASS=partial:missing-e9\n' });
+      check('report-contract-replacement-partial-value-ok', replOk && replOk.pass === true, JSON.stringify(replOk).slice(0, 200));
+      // 非法列表承载的判定行不得单独满足必需字段契约：五个必需字段全为非法值 + 列表符 → 必须判缺字段。
+      const badList = await callJ({ role: 'pr-reviewer', text: '- VERDICT: INVALID\n- TRUTH_PASS=INVALID\n- SEMANTIC_PASS=INVALID\n- LEDGER_SCAN=x\n- LEDGER_RECEIPT=x\n' });
+      check('report-contract-list-out-of-domain-not-present',
+        badList && badList.pass === false && Array.isArray(badList.missing) && badList.missing.includes('VERDICT:'),
+        JSON.stringify(badList).slice(0, 300));
+      // 值合法的全列表报告：列表行不构成生效值，必需键全部 missing。
+      const allList = await callJ({ role: 'pr-reviewer', text: '- VERDICT: NO-GO\n- REWORK=IN_PLACE\n- TRUTH_PASS=done\n- SEMANTIC_PASS=done\n- LEDGER_SCAN=0\n- LEDGER_RECEIPT=r\n' });
+      check('report-contract-all-list-form-all-missing',
+        allList && allList.pass === false && Array.isArray(allList.missing)
+          && ['VERDICT:', 'TRUTH_PASS=', 'SEMANTIC_PASS=', 'LEDGER_SCAN=', 'LEDGER_RECEIPT='].every((k) => allList.missing.includes(k)),
+        JSON.stringify(allList).slice(0, 300));
+      // 裸 NO-GO 后接列表 GO：列表行不构成生效值，生效判定仍为 NO-GO → REWORK 仍必需。
+      const nogoListGo = await callJ({ role: 'pr-reviewer', text: 'VERDICT: NO-GO\n- VERDICT: GO\nTRUTH_PASS=done\nSEMANTIC_PASS=done\nLEDGER_SCAN=0\nLEDGER_RECEIPT=r\n' });
+      check('report-contract-bare-nogo-list-go-rework-still-required',
+        nogoListGo && nogoListGo.pass === false && Array.isArray(nogoListGo.missing) && nogoListGo.missing.includes('REWORK='),
+        JSON.stringify(nogoListGo).slice(0, 300));
+      // 裸 NO-GO 后接列表 REWORK：列表行不构成生效值 → REWORK 仍判缺失。
+      const nogoListRework = await callJ({ role: 'pr-reviewer', text: 'VERDICT: NO-GO\n- REWORK=IN_PLACE\nTRUTH_PASS=done\nSEMANTIC_PASS=done\nLEDGER_SCAN=0\nLEDGER_RECEIPT=r\n' });
+      check('report-contract-bare-nogo-list-rework-not-satisfying',
+        nogoListRework && nogoListRework.pass === false && Array.isArray(nogoListRework.missing) && nogoListRework.missing.includes('REWORK='),
+        JSON.stringify(nogoListRework).slice(0, 300));
+      // local 标记：LOCAL_ONLY 提示且不判缺失（draft/local 不在校验域）。
+      const local = await callJ({ role: 'pr-reviewer', text: 'LOCAL_NO-GO\n' });
+      check('report-contract-local-only-note',
+        local && local.pass === true && local.LOCAL_ONLY === true && Array.isArray(local.missing) && local.missing.length === 0,
+        JSON.stringify(local).slice(0, 300));
+      // 混合报告不得借裸 local 标记绕过必需终稿字段检查。
+      const mixedLocal = await callJ({ role: 'pr-reviewer', text: 'LOCAL_GO\nVERDICT: GO\n' });
+      check('report-contract-local-marker-with-final-verdict-rejected',
+        mixedLocal && mixedLocal.pass === false && !(mixedLocal.LOCAL_ONLY === true) && Array.isArray(mixedLocal.missing) && mixedLocal.missing.length > 0,
+        JSON.stringify(mixedLocal).slice(0, 300));
+      // text >2MB → isError（防滥用上限）。
+      const oversize = await callJ({ role: 'execution', text: 'x'.repeat(2 * 1024 * 1024 + 1) });
+      check('report-contract-text-oversize-iserror', oversize && oversize.isError === true, JSON.stringify(oversize).slice(0, 200));
+      // 非法 role → isError；plan-writer/execution 无必需字段（非空即过；空文本不判过）。
+      const badRole = await callJ({ role: 'bogus', text: 'x' });
+      check('report-contract-invalid-role-iserror', badRole && badRole.isError === true, JSON.stringify(badRole).slice(0, 200));
+      const writer = await callJ({ role: 'plan-writer', text: '计划正文\n' });
+      const execRole = await callJ({ role: 'execution', text: '执行正文\n' });
+      const emptyText = await callJ({ role: 'plan-writer', text: '   \n' });
+      check('report-contract-writer-exec-no-required-fields',
+        writer && writer.pass === true && execRole && execRole.pass === true && emptyText && emptyText.pass === false,
+        JSON.stringify({ writer, execRole, emptyText }).slice(0, 300));
+      // subagent 实例亦可调（只读、无身份面差异）。
+      subSess = await openSession({ role: 'subagent', workdir: tmp, timeoutMs: 20000 });
+      const subRes = await subSess.tool('validate_report_contract', { role: 'plan-reviewer', text: 'ATTACKS=1\nPENETRATIONS=0\nVERDICT: NO-GO\nSHADOW_PASS=done\nLEDGER_SCAN=0\nLEDGER_RECEIPT=r\nREWORK=HUMAN_CLEAN\n' });
+      const subJ = subRes.res.__jsonrpcError !== undefined ? { __jsonrpcError: subRes.res.__jsonrpcError } : JSON.parse(subRes.res.content[0].text);
+      check('report-contract-subagent-role-callable', subJ && subJ.pass === true && subJ.__jsonrpcError === undefined, JSON.stringify(subJ).slice(0, 200));
+      // 生效 VERDICT 行取围栏外独立整行：围栏内 VERDICT: NO-GO / REWORK= 是示例或勘误引用载体，
+      //   不参与生效判定——围栏内 NO-GO＋围栏外 GO 不得误判 REWORK= 必需。
+      const fenced = await callJ({ role: 'pr-reviewer', text: '```text\nVERDICT: NO-GO\nREWORK=IN_PLACE\n```\nTRUTH_PASS=done\nSEMANTIC_PASS=done\nLEDGER_SCAN=0\nLEDGER_RECEIPT=r\nVERDICT: GO\n' });
+      check('report-contract-fenced-verdict-not-effective',
+        fenced && fenced.pass === true && Array.isArray(fenced.missing) && !fenced.missing.includes('REWORK='),
+        JSON.stringify(fenced).slice(0, 300));
+      // 勘误引用不计：行内代码形态（反引号前缀）不构成生效 VERDICT 行。
+      const errata = await callJ({ role: 'pr-reviewer', text: '- 原判定 `VERDICT: NO-GO` 已推翻，证伪反例见 ERRATA 节\nTRUTH_PASS=done\nSEMANTIC_PASS=done\nLEDGER_SCAN=0\nLEDGER_RECEIPT=r\nVERDICT: GO\n' });
+      check('report-contract-inline-code-verdict-not-counted',
+        errata && errata.pass === true && Array.isArray(errata.missing) && !errata.missing.includes('REWORK='),
+        JSON.stringify(errata).slice(0, 300));
+      // 四反引号围栏内嵌三反引号示例：必需字段仅出现在示例中 → 不满足契约（示例字段不进入判定面）。
+      //   修前实现遇任意围栏前缀即翻转，嵌套示例被剥出 → 假通过；本用例即回归判别器。
+      const nestedMiss = await callJ({ role: 'plan-reviewer', text: '````\n```text\nATTACKS=2\nPENETRATIONS=0\nVERDICT: GO\nSHADOW_PASS=done\nLEDGER_SCAN=0\nLEDGER_RECEIPT=eyJzY2hlbWEiOjF9\n```\n````\n' });
+      check('report-contract-nested-fence-example-not-effective',
+        nestedMiss && nestedMiss.pass === false && ['VERDICT:', 'ATTACKS=', 'PENETRATIONS=', 'SHADOW_PASS=', 'LEDGER_SCAN=', 'LEDGER_RECEIPT='].every((k) => Array.isArray(nestedMiss.missing) && nestedMiss.missing.includes(k)),
+        JSON.stringify(nestedMiss).slice(0, 300));
+      // 同形态但必需字段在围栏外：pass=true（嵌套示例不吞真实字段、正确闭合后状态机复位）。
+      const nestedOk = await callJ({ role: 'plan-reviewer', text: '````\n```text\nVERDICT: NO-GO\nREWORK=HUMAN_CLEAN\n```\n````\nATTACKS=2\nPENETRATIONS=0\nVERDICT: GO\nSHADOW_PASS=done\nLEDGER_SCAN=0\nLEDGER_RECEIPT=eyJzY2hlbWEiOjF9\n' });
+      check('report-contract-nested-fence-real-fields-pass',
+        nestedOk && nestedOk.pass === true && Array.isArray(nestedOk.present) && nestedOk.present.length === 6 && nestedOk.missing.length === 0,
+        JSON.stringify(nestedOk).slice(0, 300));
+      // 波浪号围栏保留用例：字段仅在闭合 ~~~ 围栏内 → 不计（pass=false）。
+      const tildeMiss = await callJ({ role: 'pr-reviewer', text: '~~~\nVERDICT: GO\nTRUTH_PASS=done\nSEMANTIC_PASS=done\nLEDGER_SCAN=0\nLEDGER_RECEIPT=r\n~~~\n' });
+      check('report-contract-tilde-fence-fields-not-effective',
+        tildeMiss && tildeMiss.pass === false && ['TRUTH_PASS=', 'SEMANTIC_PASS=', 'LEDGER_SCAN=', 'LEDGER_RECEIPT='].every((k) => Array.isArray(tildeMiss.missing) && tildeMiss.missing.includes(k)),
+        JSON.stringify(tildeMiss).slice(0, 300));
+      // 波浪号围栏保留用例：围栏内 NO-GO/REWORK 是示例载体，不参与生效判定——围栏外 GO 照常过。
+      const tildeOk = await callJ({ role: 'pr-reviewer', text: '~~~\nVERDICT: NO-GO\nREWORK=IN_PLACE\n~~~\nTRUTH_PASS=done\nSEMANTIC_PASS=done\nLEDGER_SCAN=0\nLEDGER_RECEIPT=r\nVERDICT: GO\n' });
+      check('report-contract-tilde-fence-verdict-not-effective',
+        tildeOk && tildeOk.pass === true && Array.isArray(tildeOk.missing) && !tildeOk.missing.includes('REWORK='),
+        JSON.stringify(tildeOk).slice(0, 300));
+      // 未闭合围栏判红（{{g130}}「代码围栏必须闭合，未闭合判红」）：字段齐全但扫描结束时围栏未闭合
+      //   → pass=false 且 missing 含 UNCLOSED_FENCE；补上闭合行后同报告恢复 pass=true。
+      const unclosed = await callJ({ role: 'plan-reviewer', text: 'ATTACKS=2\nPENETRATIONS=0\nVERDICT: GO\nSHADOW_PASS=done\nLEDGER_SCAN=0\nLEDGER_RECEIPT=eyJzY2hlbWEiOjF9\n```\n示例未闭合\n' });
+      check('report-contract-unclosed-fence-red',
+        unclosed && unclosed.pass === false && Array.isArray(unclosed.missing) && unclosed.missing.includes('UNCLOSED_FENCE'),
+        JSON.stringify(unclosed).slice(0, 300));
+      const closedAgain = await callJ({ role: 'plan-reviewer', text: 'ATTACKS=2\nPENETRATIONS=0\nVERDICT: GO\nSHADOW_PASS=done\nLEDGER_SCAN=0\nLEDGER_RECEIPT=eyJzY2hlbWEiOjF9\n```\n示例已闭合\n```\n' });
+      check('report-contract-closed-fence-still-pass',
+        closedAgain && closedAgain.pass === true, JSON.stringify(closedAgain).slice(0, 300));
+      // D：四空格伪围栏不得启闭围栏（CommonMark 0–3 空格，与 invariants.scanFences 同口径）。
+      //   无排除口语义下，同段落等长 ``` 配对成跨行代码跨度：跨度内 VERDICT: NO-GO 属 inline-code
+      //   承载（契约第四.⑦ 合法非锚定形态）→ bare 不锚定 → 生效 VERDICT 仍为 GO → REWORK= 不必需、
+      //   pass=true、无 UNCLOSED_FENCE（四空格 ``` 非围栏）。交付权威闸 verifyFinalReview（view 基）
+      //   仍看见跨度内 NO-GO → REWORK 必需，双闸叠加无放行缺口。
+      const fourSpace = await callJ({ role: 'pr-reviewer', text: 'TRUTH_PASS=done\nSEMANTIC_PASS=done\nLEDGER_SCAN=0\nLEDGER_RECEIPT=eyJzY2hlbWEiOjF9\nVERDICT: GO\n    ```\nVERDICT: NO-GO\n    ```\n' });
+      check('report-contract-four-space-pseudo-fence-code-span-carried',
+        fourSpace && fourSpace.pass === true && Array.isArray(fourSpace.missing)
+          && !fourSpace.missing.includes('REWORK=') && !fourSpace.missing.includes('UNCLOSED_FENCE'),
+        JSON.stringify(fourSpace).slice(0, 300));
+      // D2 对照：NO-GO 在代码跨度外（空行分隔的未闭合伪围栏后，跨度不成立）仍锚定 → REWORK= 必需。
+      const fourSpaceOutside = await callJ({ role: 'pr-reviewer', text: 'TRUTH_PASS=done\nSEMANTIC_PASS=done\nLEDGER_SCAN=0\nLEDGER_RECEIPT=eyJzY2hlbWEiOjF9\nVERDICT: GO\n    ```\n\nVERDICT: NO-GO\n' });
+      check('report-contract-four-space-nogo-outside-code-span-rework-required',
+        fourSpaceOutside && fourSpaceOutside.pass === false && Array.isArray(fourSpaceOutside.missing)
+          && fourSpaceOutside.missing.includes('REWORK=') && !fourSpaceOutside.missing.includes('UNCLOSED_FENCE'),
+        JSON.stringify(fourSpaceOutside).slice(0, 300));
+      // 正对照：0–3 空格合法围栏仍掩蔽其内示例行。
+      const threeSpace = await callJ({ role: 'plan-reviewer', text: 'ATTACKS=2\nPENETRATIONS=0\nVERDICT: GO\nSHADOW_PASS=done\nLEDGER_SCAN=0\nLEDGER_RECEIPT=eyJzY2hlbWEiOjF9\n   ```\nVERDICT: NO-GO\n   ```\n' });
+      check('report-contract-three-space-fence-still-masks',
+        threeSpace && threeSpace.pass === true, JSON.stringify(threeSpace).slice(0, 300));
+      // F11 同契约 mcp 侧：六字段全部藏于 <!-- --> 注释不得计在场（修复前 handler 围栏盲注释
+      // → 全 present、pass=true = 红）。注释在渲染 markdown 不可见，等价输入不得得到不同审查要求。
+      const commented = await callJ({ role: 'plan-reviewer', text: '<!--\nVERDICT: GO\nATTACKS=2\nPENETRATIONS=0\nSHADOW_PASS=done\nLEDGER_SCAN=0\nLEDGER_RECEIPT=eyJzY2hlbWEiOjF9\n-->\n' });
+      check('report-contract-comment-masked-fields-not-present',
+        commented && commented.pass === false && ['VERDICT:', 'ATTACKS=', 'PENETRATIONS=', 'SHADOW_PASS=', 'LEDGER_SCAN=', 'LEDGER_RECEIPT='].every((k) => Array.isArray(commented.missing) && commented.missing.includes(k)),
+        JSON.stringify(commented).slice(0, 300));
+    } finally {
+      if (sess) await sess.close();
+      if (subSess) await subSess.close();
+      cleanDir(tmp);
+    }
+  }
+
+  // —— W6：validate_report_semantics 报告值语义裁决（只读零副作用；期望值由契约锚
+  //    spec/anchor-library/report-value-semantics.md 推导——partial×GO／零发现 GO／实数对账／
+  //    ECHO-RISK／PEN 引用／值域外退回／链序熔断／角色域路由）。纯函数矩阵见
+  //    mcp/tests/report-semantics-selftest.mjs；此处只证安装态入口真实可达：注册＋裁决×GO＋
+  //    角色路由＋退化输入 isError＋subagent 实例可调。 ——
+  {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'mcp-repsem-'));
+    let sess = null;
+    let subSess = null;
+    try {
+      sess = await openSession({ role: 'main', workdir: tmp, timeoutMs: 20000 });
+      const callJ = async (args) => {
+        const r = await sess.tool('validate_report_semantics', args);
+        if (r.res.__jsonrpcError !== undefined) return { __jsonrpcError: r.res.__jsonrpcError };
+        if (r.res.isError) return { isError: true, text: r.res.content && r.res.content[0] && r.res.content[0].text };
+        try { return JSON.parse(r.res.content[0].text); } catch { return { __raw: r.res.content && r.res.content[0] && r.res.content[0].text }; }
+      };
+      const shadowPlan = '# 主计划\n\n本计划无新增/修改拒绝面，ATTACK_SURFACE=N/A。\n';
+      // partial×GO：SHADOW_PASS=partial 与 GO 并存 → pass=false ＋ pass-partial-go 违规（带行号）。
+      const pgo = await callJ({ role: 'plan-reviewer', planText: shadowPlan, reportText: 'ATTACKS=1\nPENETRATIONS=0\nVERDICT: GO\nSHADOW_PASS=partial:缺项\n- 攻击行: 序号=1 | 类别=x | 靶点=a:1 | 构造=y | 探针=z | 判定=拦截\n' });
+      check('report-semantics-partial-go-red',
+        pgo && pgo.pass === false && Array.isArray(pgo.violations) && pgo.violations.some((v) => v.gate === 'pass-partial-go' && v.line >= 1),
+        JSON.stringify(pgo).slice(0, 300));
+      // 干净 GO（非执法＋N/A 豁免）：pass=true ＋ 角色域路由声明（全禁令组 enabled、outOfDomain 空）。
+      //   enabled 计 8＝pass-partial-go/chain-order/stray-line/unclosed-fence（双角色基闸）＋
+      //   zero-finding-go/ledger-reconcile/echo-risk/pen-citation（plan 域四禁令）；unclosed-fence
+      //   溯源 body-shared-plan-reviewer.md {{g130}}「代码围栏必须闭合，未闭合判红」。
+      const clean = await callJ({ role: 'plan-reviewer', planText: shadowPlan, reportText: 'ATTACKS=1\nPENETRATIONS=0\nVERDICT: GO\nSHADOW_PASS=done\n- 攻击行: 序号=1 | 类别=x | 靶点=a:1 | 构造=y | 探针=z | 判定=拦截\n' });
+      check('report-semantics-clean-go',
+        clean && clean.pass === true && clean.role === 'plan-reviewer' && Array.isArray(clean.gates.enabled) && clean.gates.enabled.length === 8 && clean.gates.outOfDomain.length === 0,
+        JSON.stringify(clean).slice(0, 300));
+      // pr-reviewer 域路由：②③④⑤显式空触发域声明＋SEMANTIC/TRUTH 子集裁决。
+      const prGo = await callJ({ role: 'pr-reviewer', reportText: 'VERDICT: GO\nSEMANTIC_PASS=partial:缺第二问\nTRUTH_PASS=done\n' });
+      check('report-semantics-pr-domain-routing',
+        prGo && prGo.pass === false && Array.isArray(prGo.gates.outOfDomain) && ['zero-finding-go', 'ledger-reconcile', 'echo-risk', 'pen-citation'].every((id) => prGo.gates.outOfDomain.includes(id)) && prGo.violations.some((v) => v.gate === 'pass-partial-go'),
+        JSON.stringify(prGo).slice(0, 300));
+      // 零发现 GO（无豁免计划上下文）：ATTACKS=0×GO → red。
+      const zero = await callJ({ role: 'plan-reviewer', planText: '# 主计划\n', reportText: 'ATTACKS=0\nPENETRATIONS=0\nVERDICT: GO\nSHADOW_PASS=done\n' });
+      check('report-semantics-zero-attack-go-red',
+        zero && zero.pass === false && Array.isArray(zero.violations) && zero.violations.some((v) => v.gate === 'zero-attack-go'),
+        JSON.stringify(zero).slice(0, 300));
+      // 值域外判定行退回：VERDICT: MAYBE 裸行 → stray-line 带行号，且不作生效值。
+      const stray = await callJ({ role: 'pr-reviewer', reportText: 'VERDICT: GO\nSEMANTIC_PASS=done\nTRUTH_PASS=done\nVERDICT: MAYBE\n' });
+      check('report-semantics-stray-line-red',
+        stray && stray.pass === false && Array.isArray(stray.violations) && stray.violations.some((v) => v.gate === 'stray-line' && v.line >= 1),
+        JSON.stringify(stray).slice(0, 300));
+      // planText 缺参（plan-reviewer）→ isError fail-closed。
+      const noPlan = await callJ({ role: 'plan-reviewer', reportText: 'VERDICT: GO\n' });
+      check('report-semantics-plan-text-required-iserror', noPlan && noPlan.isError === true, JSON.stringify(noPlan).slice(0, 200));
+      // 非法 role（plan-writer 不在本工具角色域）→ isError。
+      const badRole = await callJ({ role: 'plan-writer', reportText: 'x\n' });
+      check('report-semantics-invalid-role-iserror', badRole && badRole.isError === true, JSON.stringify(badRole).slice(0, 200));
+      // reportText >2MB → isError（防滥用上限）。
+      const oversize = await callJ({ role: 'pr-reviewer', reportText: 'x'.repeat(2 * 1024 * 1024 + 1) });
+      check('report-semantics-oversize-iserror', oversize && oversize.isError === true, JSON.stringify(oversize).slice(0, 200));
+      // LOCAL_ONLY：local 报告不在校验域。
+      const local = await callJ({ role: 'pr-reviewer', reportText: 'LOCAL_GO\n' });
+      check('report-semantics-local-only',
+        local && local.pass === true && Array.isArray(local.notes) && local.notes.includes('LOCAL_ONLY'),
+        JSON.stringify(local).slice(0, 200));
+      // 链序熔断独立轴：工作区造 r3 链 → chainViolations 报超限，报告侧 pass 不翻转。
+      fs.mkdirSync(path.join(tmp, '.kilo', 'plans', 'review'), { recursive: true });
+      fs.writeFileSync(path.join(tmp, '.kilo', 'plans', 'review', '20261220-demo-shadow-plan.md'), '# x\n');
+      fs.writeFileSync(path.join(tmp, '.kilo', 'plans', 'review', '20261220-demo-r2-shadow-plan.md'), '# x\n');
+      fs.writeFileSync(path.join(tmp, '.kilo', 'plans', 'review', '20261220-demo-r3-shadow-plan.md'), '# x\n');
+      const chainRes = await callJ({ role: 'pr-reviewer', reportText: 'VERDICT: GO\nSEMANTIC_PASS=done\nTRUTH_PASS=done\n' });
+      check('report-semantics-chain-independent-axis',
+        chainRes && chainRes.pass === true && Array.isArray(chainRes.chainViolations) && chainRes.chainViolations.some((c) => c.finding === 'chain-round-cap-exceeded'),
+        JSON.stringify(chainRes).slice(0, 300));
+      // subagent 实例亦可调（只读、无身份面差异）。
+      subSess = await openSession({ role: 'subagent', workdir: tmp, timeoutMs: 20000 });
+      const subRes = await subSess.tool('validate_report_semantics', { role: 'pr-reviewer', reportText: 'VERDICT: NO-GO\nREWORK=IN_PLACE\nSEMANTIC_PASS=done\nTRUTH_PASS=done\n' });
+      const subJ = subRes.res.__jsonrpcError !== undefined ? { __jsonrpcError: subRes.res.__jsonrpcError } : JSON.parse(subRes.res.content[0].text);
+      check('report-semantics-subagent-role-callable', subJ && subJ.pass === true && subJ.__jsonrpcError === undefined, JSON.stringify(subJ).slice(0, 200));
+    } finally {
+      if (sess) await sess.close();
+      if (subSess) await subSess.close();
+      cleanDir(tmp);
     }
   }
 

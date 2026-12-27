@@ -246,6 +246,32 @@ check('ledger-scan-base-ref-option-injection-rejected', () => {
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
+check('ledger-params-comment-hidden-not-collected', () => {
+  // D4：注释内 LEDGER_* 不得被收集（修复前内联态机注释盲 → 隐藏参数被收集 = 红）。
+  // 词法单源：plan-governor 在 require 时注入 riskLexPlan（require.main 守卫防启动服务器，
+  // 先例：report-semantics-selftest）。
+  require('../plan-governor.js');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ledger-params-'));
+  try {
+    const plan = ['LEDGER_REVIEW_MODE=single', 'LEDGER_SCAN_MODE=fine', '<!--', 'LEDGER_BASE_REF=', '-->', 'LEDGER_SCOPE_DIRS=.', 'LEDGER_DOMAIN_WORDS=', 'LEDGER_SELF_REFERENCE_MODE=external'].join('\n');
+    const r = core.parseLedgerParams(plan, dir);
+    assert.equal(r.ok, false, 'comment-hidden LEDGER_BASE_REF must not be collected: ' + JSON.stringify(r.errors));
+    assert.ok(r.errors.some((e) => e === 'ledger-param-missing:LEDGER_BASE_REF'), JSON.stringify(r.errors));
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+check('ledger-params-backtick-info-not-fence', () => {
+  // D4：反引号 info 含反引号的行按 CommonMark 不是围栏开启——其后的 LEDGER_* 必须照常收集
+  // （修复前内联态机缺该规则 → 吞掉后续参数行 → ok=false = 红）。
+  require('../plan-governor.js');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ledger-params-'));
+  try {
+    const plan = ['```js `info`', 'LEDGER_REVIEW_MODE=single', 'LEDGER_SCAN_MODE=fine', 'LEDGER_BASE_REF=', 'LEDGER_SCOPE_DIRS=.', 'LEDGER_DOMAIN_WORDS=', 'LEDGER_SELF_REFERENCE_MODE=external'].join('\n');
+    const r = core.parseLedgerParams(plan, dir);
+    assert.equal(r.ok, true, 'backtick-info line is not a fence; params must be collected: ' + JSON.stringify(r.errors));
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
 check('ledger-scan-user-gitconfig-still-shielded', () => {
   const dir = tmpRepo();
   const hostilePath = path.join(dir, 'hostile-gitconfig');
@@ -558,7 +584,10 @@ check('ledger-scan-unmerged-modify-delete-fails-closed', () => {
 
 // 缺陷6 回归：.kilo/plans/pr-review/ 下的未跟踪报告续写不改状态指纹（已发回执 verifyReceipt 不因
 //   报告追加而 stale）；对照：其他未跟踪文件追加仍使状态指纹 staleness（排除面仅限该目录）。
-// 钉住：报告续写后 full 深度对账必须禁 GO（hits/counts 失配）；选定策略=报告终写后重签。
+// 钉住（.kilo/ 路径排除落位后新语义）：报告在 .kilo/ 过程面内、命中面不进扫描（EXCLUDED_PATH_RE
+//   路径组件级排除，与 PR_REVIEW_UNTRACKED_RE 指纹豁免两机制正交）——续写不改状态指纹、不改
+//   命中面与 counts；多行续写仅使 excluded 摘要计数增长（预期失配信号），终写后重签恢复 GO；
+//   同行续写（不新增行）excluded 计数不变，full 深度照常 GO。
 check('ledger-scan-pr-review-untracked-excluded-from-state-fingerprint', () => {
   const dir = tmpRepo();
   try {
@@ -570,21 +599,29 @@ check('ledger-scan-pr-review-untracked-excluded-from-state-fingerprint', () => {
     fs.writeFileSync(other, 'plain\n', 'utf8');
     const params = core.normalizeParams({ reviewMode: 'single', scanMode: 'fine', scopeDirs: ['.'], domainWords: [], selfReferenceMode: 'external' }, dir);
     const scan1 = core.scanLedger({ workspace: dir, params });
+    // 多行续写（真实形态）：state/hits/counts 三个 canonical 面全部不变，唯一失配源是
+    //   excluded 摘要计数（.kilo/ 排除面行数随续写增长）——full 深度据其拒发 GO，报告终写后
+    //   重签恢复；minimal 深度（state-only）照常容忍。
     fs.appendFileSync(report, '第二轮 见证据日志\n', 'utf8');
     const scan2 = core.scanLedger({ workspace: dir, params });
     const v2 = core.verifyReceipt(scan1.receipt, params, { ...scan2 });
     assert.ok(!v2.errors.includes('ledger-receipt-state-stale'), 'pr-review report append must not stale state fingerprint: ' + JSON.stringify(v2.errors));
-    // 钉住：报告续写改变命中面——full 深度 verify 必须禁 GO（ok===false 且捕获命中摘要失配），
-    //   不得以「仅无 state-stale」冒充通过；minimal 深度照常容忍（canonical 字段一致）；终写后重签的新回执可照常 GO。
-    assert.equal(v2.ok, false, 'full-depth verify after report continuation must refuse GO: ' + JSON.stringify(v2.errors));
-    assert.ok(v2.errors.includes('ledger-receipt-hits-mismatch'), 'full-depth verify must catch hits fingerprint mismatch on continuation: ' + JSON.stringify(v2.errors));
+    assert.ok(!v2.errors.includes('ledger-receipt-hits-mismatch'), '.kilo/ report continuation must not change the hits fingerprint: ' + JSON.stringify(v2.errors));
+    assert.ok(!v2.errors.includes('ledger-receipt-counts-mismatch'), '.kilo/ report continuation must not change hit counts: ' + JSON.stringify(v2.errors));
+    assert.ok(v2.errors.includes('ledger-receipt-excluded-mismatch'), 'multi-line continuation must surface the excluded summary growth as the sole mismatch signal: ' + JSON.stringify(v2.errors));
     const v2m = core.verifyReceipt(scan1.receipt, params, { ...scan2 }, { depth: 'minimal' });
     assert.equal(v2m.ok, true, 'minimal depth keeps report-continuation tolerance (state-only canonical fields): ' + JSON.stringify(v2m.errors));
-    assert.equal(core.verifyReceipt(scan2.receipt, params, { ...scan2 }).ok, true, 'receipt re-signed after the final report write must verify clean');
-    fs.appendFileSync(other, '追加一行\n', 'utf8');
+    // 同行续写（不新增行）：excluded 计数不变 → full 深度对账照常 GO——.kilo/ 报告续写
+    //   不因命中面禁 GO（排除是路径组件级，无内容旁路也无反旁路误伤）。
+    fs.writeFileSync(report, '见证据日志\n第二轮 见证据日志（终写续行）\n', 'utf8');
     const scan3 = core.scanLedger({ workspace: dir, params });
-    const v3 = core.verifyReceipt(scan1.receipt, params, { ...scan3 });
-    assert.ok(v3.errors.includes('ledger-receipt-state-stale'), 'non-pr-review untracked append must still stale state fingerprint: ' + JSON.stringify(v3.errors));
+    const v3 = core.verifyReceipt(scan2.receipt, params, { ...scan3 });
+    assert.equal(v3.ok, true, 'same-line continuation without new lines must pass full-depth verify: ' + JSON.stringify(v3.errors));
+    assert.equal(core.verifyReceipt(scan3.receipt, params, { ...scan3 }).ok, true, 'receipt re-signed after the final report write must verify clean');
+    fs.appendFileSync(other, '追加一行\n', 'utf8');
+    const scan4 = core.scanLedger({ workspace: dir, params });
+    const v4 = core.verifyReceipt(scan2.receipt, params, { ...scan4 });
+    assert.ok(v4.errors.includes('ledger-receipt-state-stale'), 'non-pr-review untracked append must still stale state fingerprint: ' + JSON.stringify(v4.errors));
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
@@ -750,6 +787,38 @@ check('ledger-scan-full-binary-probe-cache-keyed-by-view-and-path', () => {
       'index-text hit with binary worktree must be reported (worktree byte probe isolated): ' + JSON.stringify(scan.hits));
     const indexed = probes.length;
     assert.ok(indexed >= 2, 'index probe must read index blob bytes for each path via read-only git cat-file: ' + JSON.stringify(probes));
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+// 契约：过程面 .kilo/（计划/证据/报告/租约）按设计属被 gitignore 的
+//   过程面——路径组件级排除，不开内容旁路。目标仓未 gitignore .kilo/ 时本排除为唯一兜底：
+//   未跟踪面命中照常经 addHit 统一过滤点（EXCLUDED_PATH_RE）排除。
+check('ledger-exclusion-kilo-untracked-zero-hits', () => {
+  const dir = tmpRepo();
+  try {
+    // 攻击样本：目标仓无 .gitignore 含 .kilo/ 条目，未跟踪 .kilo/plans/x.md 正文含高置信台账词。
+    const plansDir = path.join(dir, '.kilo', 'plans');
+    fs.mkdirSync(plansDir, { recursive: true });
+    fs.writeFileSync(path.join(plansDir, 'x.md'), '本轮说明 取证 E-1 缺陷回灌\n', 'utf8');
+    const params = core.normalizeParams({ reviewMode: 'single', scanMode: 'fine', scopeDirs: ['.'], domainWords: [], selfReferenceMode: 'external' }, dir);
+    const scan = core.scanLedger({ workspace: dir, params });
+    assert.equal(scan.counts.high, 0, '.kilo/ untracked plan must yield zero high hits: ' + JSON.stringify(scan.hits));
+    assert.equal(scan.counts.medium, 0, '.kilo/ untracked plan must yield zero medium hits: ' + JSON.stringify(scan.hits));
+    assert.equal(scan.counts.low, 0, '.kilo/ untracked plan must yield zero low hits: ' + JSON.stringify(scan.hits));
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+// 对照样本：排除是路径组件级，不开内容旁路——业务文件正文引用 .kilo/plans 字样仍按
+//   ignored-path-ref 规则 high 命中（证明断言非恒红、排除不影响内容规则）。
+check('ledger-exclusion-content-ref-still-hit', () => {
+  const dir = tmpRepo();
+  try {
+    fs.mkdirSync(path.join(dir, 'src'), { recursive: true });
+    fs.writeFileSync(path.join(dir, 'src', 'a.mjs'), 'const p = ".kilo/plans/x.md";\n', 'utf8');
+    const params = core.normalizeParams({ reviewMode: 'single', scanMode: 'fine', scopeDirs: ['.'], domainWords: [], selfReferenceMode: 'external' }, dir);
+    const scan = core.scanLedger({ workspace: dir, params });
+    assert.ok(scan.hits.some((h) => h.file === 'src/a.mjs' && h.confidence === 'high' && h.matched_rule === 'ignored-path-ref'),
+      'business file referencing .kilo/plans content must still hit high: ' + JSON.stringify(scan.hits));
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 

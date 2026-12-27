@@ -25,11 +25,13 @@ const LEDGER_HIGH_RULES = [
   { rule: 'local-machine-ref', re: /本机已/ },
 ];
 const LEDGER_MEDIUM_HINT_RE = /(本轮改为|经.*修正|复审后|回灌|返工|已按.*调整|定版|退役|旧口径|收口|根因|修复契约|锚测|波次)/;
-const EXCLUDED_PATH_RE = /(^|\/)(tests?|__tests__|fixtures?)\/|\.test\.[cm]?js$|regress\.mjs$|selftest\.mjs$/;
+// 过程面 .kilo/（计划/证据/报告/租约）按设计属被 gitignore 的过程面——不进命中扫描
+//   （external 与 tool-suite 两档共用）；目标仓未 gitignore .kilo/ 时本排除为唯一兜底。
+const EXCLUDED_PATH_RE = /(^|\/)(tests?|__tests__|fixtures?)\/|(^|\/)\.kilo\/|\.test\.[cm]?js$|regress\.mjs$|selftest\.mjs$/;
 // pr-review 复审报告目录——未跟踪报告在回执签发后由审查流程续写，不得参与未跟踪内容哈希
 //   （否则状态指纹必 stale）；仅限该目录，命中扫描不排除、不波及其他未跟踪文件。
 const PR_REVIEW_UNTRACKED_RE = /(^|\/)\.kilo\/plans\/pr-review\//;
-const SELF_REFERENCE_PATH_RE = /((^|\/)skills\/process-ledger-cleanup\/)|((^|\/)skills\/baseline-redlist\/SKILL\.md$)|((^|\/)skills\/(branch-surgery|git-commit-msg|plan-file-first|zcode-plan-first)\/SKILL\.md$)|((^|\/)skills\/runtime-[^/]+-governance\/SKILL\.md$)|((^|\/)mcp\/(ledger-scan-core\.cjs|plan-governor\.js)$)|((^|\/)checks\/(attack-ledger|registry|build-status-badges|tool-table-parity)(?:-selftest)?\.mjs$)|((^|\/)spec\/(blocks\/|anchor-library\/|governance-schema\.json$))|((^|\/)spec\/platform\/[^/]+\/manifest\.json$)|((^|\/)(codebuddy|kilocode|zcode|openchamber)\/AGENTS\.md$)|((^|\/)(codebuddy|kilocode|zcode|openchamber)\/README\.md$)|((^|\/)(codebuddy|kilocode|zcode|openchamber)\/agents\/)|(^(AGENTS|README|BRANCH-MODEL)\.md$)/;
+const SELF_REFERENCE_PATH_RE = /((^|\/)skills\/process-ledger-cleanup\/)|((^|\/)skills\/baseline-redlist\/SKILL\.md$)|((^|\/)skills\/(branch-surgery|git-commit-msg|plan-file-first|zcode-plan-first)\/SKILL\.md$)|((^|\/)skills\/runtime-[^/]+-governance\/SKILL\.md$)|((^|\/)mcp\/(ledger-scan-core\.cjs|plan-governor\.js)$)|((^|\/)checks\/(registry|build-status-badges|tool-table-parity)(?:-selftest)?\.mjs$)|((^|\/)spec\/(blocks\/|anchor-library\/|governance-schema\.json$))|((^|\/)spec\/platform\/[^/]+\/manifest\.json$)|((^|\/)(codebuddy|kilocode|zcode|openchamber)\/AGENTS\.md$)|((^|\/)(codebuddy|kilocode|zcode|openchamber)\/README\.md$)|((^|\/)(codebuddy|kilocode|zcode|openchamber)\/agents\/)|(^(AGENTS|README|BRANCH-MODEL)\.md$)/;
 
 function sha256(value) {
   // 字节级摘要完整性：Buffer 输入直接对原始字节计摘要——非法 UTF-8 字节序列经 utf8 解码
@@ -115,21 +117,18 @@ function normalizeParams(input, workspace) {
     reportPath: toPosixRel((input && input.reportPath) || ''),
   };
 }
+// 计划侧唯一解析单源由 plan-governor 在 require 时注入（MD_PARSE_IMPL.parseMarkdown
+//   的逐行 view 投影——与 RISK-TIER-CORE 区同一解析器）；未注入即 fail-closed
+//   （不养第二份手写态机）。可见性契约＝围栏与注释均不可见（渲染 markdown
+// 可见性，F11 同族）；旧内联态机缺反引号 info 规则且注释盲——已删除。
+let planLexer = null;
+function setPlanLexer(fn) { planLexer = fn; }
 function parseLedgerParams(planText, workspace) {
+  if (typeof planLexer !== 'function') throw new Error('ledger-plan-lexer-not-injected');
   const values = new Map();
   const errors = [];
-  let fence = null;
-  for (const line of String(planText).split(/\r?\n/)) {
-    const fm = line.match(/^ {0,3}(`{3,}|~{3,})(.*)$/);
-    if (fm) {
-      const mark = fm[1];
-      const tail = fm[2];
-      if (fence === null) fence = { ch: mark[0], len: mark.length };
-      else if (mark[0] === fence.ch && mark.length >= fence.len && tail.trim() === '') fence = null;
-      continue;
-    }
-    if (fence !== null) continue;
-    const match = line.match(/^(LEDGER_[A-Z_]+)=(.*)$/);
+  for (const entry of planLexer(String(planText))) {
+    const match = entry.view.match(/^(LEDGER_[A-Z_]+)=(.*)$/);
     if (!match) continue;
     if (values.has(match[1])) errors.push('ledger-param-duplicate:' + match[1]);
     else values.set(match[1], match[2]);
@@ -187,9 +186,65 @@ function containsDomainWord(line, domainWords) {
   }
   return false;
 }
+// base64 数据段探测（与 NUL 字节探测同口径的「数据非散文」判定）：命中落在数据段内时不
+//   视为台账引用——随机数据里偶然出现的 F/E/G\d{1,2} 片段是误报；命中落在散文段内仍按原规则判红。
+// 数据段闭集契约：数据段＝两个显式字母表（标准 base64 A-Za-z0-9+/= 与 URL 安全
+//   A-Za-z0-9-_）的极大连续区间，长度 ≥ 40。过滤当且仅当匹配区间完整包含于单一数据段内；
+//   匹配含非字母表字符（`.`/`:` 等）时绝不包含——无法证明完整包含即不过滤（fail-closed
+//   极性）。区间按字母表分开构造、永不混并；每行一次预计算，匹配只查区间表。
+const BASE64_MIN_RUN = 40;
+const BASE64_STD_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/=';
+const BASE64_URL_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
+function dataRunIntervals(line) {
+  const runs = [];
+  for (const alphabet of [BASE64_STD_ALPHABET, BASE64_URL_ALPHABET]) {
+    let i = 0;
+    while (i < line.length) {
+      if (alphabet.includes(line[i])) {
+        let j = i;
+        while (j < line.length && alphabet.includes(line[j])) j += 1;
+        if (j - i >= BASE64_MIN_RUN) runs.push([i, j]);
+        i = j;
+      } else i += 1;
+    }
+  }
+  runs.sort((a, b) => a[0] - b[0]);
+  return runs;
+}
+function intervalContains(runs, prefixMaxEnd, s, e) {
+  // 二分定位：lo = 首个起点 > s 的区间下标，runs[0..lo-1] 均满足 a ≤ s；
+  //   prefixMaxEnd[i] = max(end[0..i])；存在区间满足 a ≤ s ∧ b ≥ e ⟺ prefixMaxEnd[lo-1] ≥ e。
+  //   逐匹配 O(log R)（原逐匹配从头线性重扫，多区间×多匹配平方级）。
+  let lo = 0;
+  let hi = runs.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (runs[mid][0] <= s) lo = mid + 1; else hi = mid;
+  }
+  return lo > 0 && prefixMaxEnd[lo - 1] >= e;
+}
+function ruleMatchesOutsideData(line, re) {
+  const flags = (re.flags || '').includes('g') ? (re.flags || '') : ((re.flags || '') + 'g');
+  const g = new RegExp(re.source, flags);
+  const runs = dataRunIntervals(line);
+  // 前缀最大结束位置（一次 O(R) 预计算）与二分定位配合，逐匹配判定 O(log R)；
+  //   闭集语义不变：过滤 ⟺ 匹配完整落在单一 ≥40 区间（无法证明完整包含即不过滤，fail-closed）。
+  const prefixMaxEnd = new Array(runs.length);
+  let maxEnd = -1;
+  for (let i = 0; i < runs.length; i += 1) {
+    if (runs[i][1] > maxEnd) maxEnd = runs[i][1];
+    prefixMaxEnd[i] = maxEnd;
+  }
+  let m;
+  while ((m = g.exec(line)) !== null) {
+    if (!intervalContains(runs, prefixMaxEnd, m.index, m.index + m[0].length)) return true;
+    if (m[0].length === 0) g.lastIndex += 1;
+  }
+  return false;
+}
 function classify(line, domainWords) {
   const domain = containsDomainWord(line, domainWords);
-  for (const item of LEDGER_HIGH_RULES) if (item.re.test(line)) return { confidence: domain ? 'low' : 'high', matched_rule: item.rule };
+  for (const item of LEDGER_HIGH_RULES) if (ruleMatchesOutsideData(line, item.re)) return { confidence: domain ? 'low' : 'high', matched_rule: item.rule };
   if (LEDGER_MEDIUM_HINT_RE.test(line)) return { confidence: domain ? 'low' : 'medium', matched_rule: 'narrative' };
   return null;
 }
@@ -622,4 +677,4 @@ function verifyReceipt(token, expectedParams, actual, options) {
   return { ok: errors.length === 0, errors, receipt, depth };
 }
 
-module.exports = { RECEIPT_SCHEMA, LEDGER_HIGH_RULES, LEDGER_MEDIUM_HINT_RE, EXCLUDED_PATH_RE, SELF_REFERENCE_PATH_RE, sha256, canonicalJson, encodeReceipt, decodeReceipt, normalizeParams, parseLedgerParams, scanLedger, toPosixEre, verifyReceipt, makeGit };
+module.exports = { RECEIPT_SCHEMA, LEDGER_HIGH_RULES, LEDGER_MEDIUM_HINT_RE, EXCLUDED_PATH_RE, SELF_REFERENCE_PATH_RE, sha256, canonicalJson, encodeReceipt, decodeReceipt, normalizeParams, setPlanLexer, parseLedgerParams, scanLedger, toPosixEre, verifyReceipt, makeGit, ruleMatchesOutsideData };

@@ -17,6 +17,7 @@
     "test:policy": "node tests/whitelist-audit.mjs",
     "test:ledger": "node tests/ledger-scan-selftest.mjs",
     "test:surface": "node tests/lease-surface-lock-selftest.mjs",
+    "test:report-semantics": "node tests/report-semantics-selftest.mjs",
     "probe": "node tests/live-probe.mjs",
     "probe:sandbox": "node tests/sandbox-probe.mjs",
     "webui": "node webui.js"
