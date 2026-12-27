@@ -533,6 +533,14 @@ if (mod && typeof mod.checkCommandBoundaryParity === 'function') {
   });
 
   // —— 掩码器关键字上下文——return/typeof 等关键字后的 `/[/*]` 形态是正则字面量而非块注释 ——
+  // D4 同构：同名键数组多定义不再首匹配静默取第一——歧义定义 fail-closed 抛错。
+  check('extract-key-array-duplicate-definition-rejected', () => {
+    const dup = "const ALLOW_KEYS = ['git status*'];\nconst ALLOW_KEYS = ['npm test*'];\n";
+    assert.throws(() => mod.extractKeyArray(dup, 'ALLOW_KEYS'), /duplicate key array: ALLOW_KEYS/);
+    const commented = "const ALLOW_KEYS = ['git status*'];\n// const ALLOW_KEYS = ['npm test*'];\n";
+    assert.deepEqual(mod.extractKeyArray(commented, 'ALLOW_KEYS'), ['git status*'], '注释内定义已被掩蔽，不算重复');
+  });
+
   check('command-boundary-parity-regex-literal-after-return-keyword', () => {
     const source = [
       'const pickSlashy = () => {',

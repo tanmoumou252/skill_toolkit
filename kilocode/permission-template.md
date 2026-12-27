@@ -121,7 +121,7 @@
 }
 ```
 
-agent手动设置部分--目前还未完全弄清 Kilocode 权限生效的情况 它的权限并不是直接拒绝或者放行那么简单，而是连工具都无法注入。唯一已知的是 agent***.md 中只要配置过某项权限 kilocode设置页修改会无效，表现就是把某项允许改为拒绝或者询问，点击保存之后会立刻恢复回允许。内置 agent 兼容副本；变更须与 `mcp/plan-governor.js` 键表同步。  
+agent 手动设置部分——**权限形态示范与陷阱标注**（非 SP 三代理现役契约：现役落盘统一走受控 MCP 写、原生 edit/write 全 deny，见 §二 权限分工与公理 M2/M7/M8）。核心教训（实测定案）：**「拒绝＋局部放行」绝不能用 deny 表达**——标量 deny 或 MD frontmatter 中的 map 形态会整工具裁剪注入（公理 M2/M7/M8），scoped allow 陪葬；正确形态＝通配写 `ask`（jsonc 层 edit/bash map 形态运行期有效，公理 ②③）。历史观察保留：agent***.md 中只要配置过某项权限，kilocode 设置页修改会无效（把某项允许改为拒绝或者询问，点击保存之后会立刻恢复回允许）；内置 agent 兼容副本，变更须与 `mcp/plan-governor.js` 键表同步。  
 
 ```jsonc
 {
@@ -134,6 +134,8 @@ agent手动设置部分--目前还未完全弄清 Kilocode 权限生效的情况
         // 此处只放行沙箱物理根 `virtual-t/**`，其余一律回落到 `ask`——预授权整个信任根会让「模型无法读取密钥」的假设失效。
         "external_directory": { "*": "ask", "~/.config/kilo/virtual-t/**": "allow" },
         "bash": {
+          // 公理 M7：标量 "bash": "deny" 会整工具裁剪（宿主 bash 全没）——要保留 bash 必须写 map；
+          //   map 形态 "*": "ask" 为运行期逐命令拦截（公理 ③）。
           // "*": "ask" 已覆盖下列全部破坏性条目；显式枚举保留为文档性冗余（与 mcp/plan-governor.js 的 DENY_KEYS 对照阅读）。
           "*": "ask","Remove-Item*": "ask", "Move-Item*": "ask",
           "Copy-Item*": "ask", "rm*": "ask", "del*": "ask", "rd*": "ask",
@@ -141,6 +143,12 @@ agent手动设置部分--目前还未完全弄清 Kilocode 权限生效的情况
         }
       }
     },
+    // ↓ 三个 SP 块为形态示范位：scoped 原生编辑授权在 jsonc 层的正确表达——edit map 不杀工具、
+    //   运行期逐路径硬拦截（公理 ②）。陷阱须分层表述：**MD frontmatter 层** edit 无论标量 deny
+    //   还是 map，整工具裁剪（公理 M2/M8），scoped allow 陪葬——frontmatter 层表达不了
+    //   「拒绝＋局部放行」；**jsonc 层** map 形态不裁剪工具（公理 ②），scoped 授权在此层成立。
+    //   注意：现役三份 -sp frontmatter edit/write 标量 deny → 按公理 M8 本块 allow 已被裁剪
+    //   注入覆盖，属惯性示范位；SP 落盘现役统一走受控 MCP 写（见 §二 权限分工）。
     "plan-writer-sp": {
       "permission": {
         "edit": { ".kilo/plans/*.md": "allow" }

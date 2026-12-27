@@ -18,6 +18,7 @@
 | rework-human-clean        | `REWORK=HUMAN_CLEAN` 自洁契约 | `skills/rework-human-clean/SKILL.md`        |
 | baseline-redlist          | 基线红名单与新增红判定协议    | `skills/baseline-redlist/SKILL.md`          |
 | command-delivery          | 命令交付终端一致性纪律        | `skills/command-delivery/SKILL.md`          |
+| coderabbit-cli            | CodeRabbit CLI 使用规程与避坑 | `skills/coderabbit-cli/SKILL.md`            |
 
 其余技能（ZCode 调度、提交信息、文档规范）各见其目录 `SKILL.md` 的 `description`。
 

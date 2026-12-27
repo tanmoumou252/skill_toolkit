@@ -18,7 +18,7 @@ import path from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { CLAUSES, PLATFORMS } from './registry.mjs';
-import { parseFrontmatter, scanFences, fenceAllClosedFailures, finalNewlineFailures, headingNoSkipFailures } from './invariants.mjs';
+import { parseFrontmatter, scanFences, fenceAllClosedFailures, finalNewlineFailures, headingNoSkipFailures, riskVisibleLines, riskBodyUnparsable } from './invariants.mjs';
 import { loadGovernanceSchema, runtimePackName, runtimePackPath, schemaSlots } from './governance-schema.mjs';
 import { DELIVERABLES } from './publish-products.mjs';
 
@@ -324,13 +324,13 @@ export function build(spec, profiles, clauses = CLAUSES, generatedMark = GENERAT
   return products;
 }
 
-function assertBootstrapTokens(text, profileId, packPath, outPath) {
-  const { pairs, unclosed } = scanFences(String(text || ''));
-  const lines = String(text || '').split(/\r?\n/);
-  const fenced = new Set();
-  for (const p of pairs) for (let n = p.openLine; n <= p.closeLine; n += 1) fenced.add(n);
-  for (const o of unclosed) for (let n = o; n <= lines.length; n += 1) fenced.add(n);
-  const outside = lines.filter((_, i) => !fenced.has(i + 1));
+// 仅导出供夹具与变异域调用，函数体、生成物与 --check 新鲜度结论零变化。
+export function assertBootstrapTokens(text, profileId, packPath, outPath) {
+  // A2 不可解析通道：正文含跨行跨度退化标记 → 拒收（fail-closed），不采信 bootstrap token。
+  if (riskBodyUnparsable(String(text || ''))) {
+    throw new Error('build: bootstrapText body-unparsable（fail-closed 拒收）: ' + outPath);
+  }
+  const outside = riskVisibleLines(String(text || ''));
   const check = (key, want) => {
     const hits = outside.map((l) => l.trim().match(new RegExp('^' + key + '=(\\S+)$'))).filter(Boolean);
     if (hits.length !== 1 || hits[0][1] !== want) {
@@ -451,6 +451,134 @@ export function loadSpec(root) {
   return { spec: { blocks }, profiles, governance };
 }
 
+// —— 风险档位 canonical core 拼接与新鲜度（唯一拼接锚 + CRLF 归一）——
+// core 为 CJS 零 import 自包含工厂；MCP 中风险推导区由 BEGIN/END 标记界定，生成器以
+// core 正文替换该区（标记不计入正文）。切换后 mcp 的风险块与 dev 的 core 消费同源。
+// AST 分层（计划 20261226221215）：风险拼接区＝轻量权限核心，零解析器正文；重型 AST
+// （vendor CommonMark + markdown-ir-adapter）由 buildAstModule 生成独立模块
+// mcp/plan-governor-ast.cjs，风险区经 lazy deps.mdParse（getter 懒加载）在调用时才 require，
+// 快速模式（ROUTINE）加载 plan-governor.js 不触达 CommonMark/IR。
+export const RISK_BLOCK_BEGIN = '// RISK-TIER-CORE:BEGIN';
+export const RISK_BLOCK_END = '// RISK-TIER-CORE:END';
+export let RISK_BLOCK_SCANFENCES_SOURCE = null;
+const normLf = (text) => String(text).replace(/\r\n/g, '\n');
+function coreBody(coreSrc) {
+  const text = normLf(coreSrc);
+  const begin = text.indexOf(RISK_BLOCK_BEGIN);
+  const end = text.indexOf(RISK_BLOCK_END, begin);
+  if (begin < 0 || end < 0 || end <= begin) throw new Error('build: generated-risk-block-core-markers');
+  const body = text.slice(begin + RISK_BLOCK_BEGIN.length, end).trim();
+  if (body.includes(RISK_BLOCK_BEGIN) || body.includes(RISK_BLOCK_END)) throw new Error('build: generated-risk-block-core-marker-in-body');
+  return body;
+}
+// 重型 AST 模块生成（mcp/plan-governor-ast.cjs 唯一生成入口）：冻结 CommonMark vendor 以
+//   IIFE 隔离注入（本地 exports/module 影子参数使 UMD 落入 CJS 分支），适配层正文（剥 require
+//   与 module.exports 行）随之注入，以固定 exports 行收尾。缺省从本仓根读取；显式 null/缺源
+//   fail-loud（不静默产出半成品模块）。生成物不手改，新鲜度归 checkAstModuleFreshness。
+export function buildAstModule(parseSrc, vendorSrc) {
+  if (parseSrc === undefined) {
+    try { parseSrc = safeReadRegularFile(path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'), 'checks/markdown-ir-adapter.cjs'); } catch { parseSrc = null; }
+  }
+  if (vendorSrc === undefined) {
+    try { vendorSrc = safeReadRegularFile(path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'), 'checks/vendor/commonmark-0.31.2.cjs'); } catch { vendorSrc = null; }
+  }
+  if (typeof parseSrc !== 'string' || typeof vendorSrc !== 'string') throw new Error('build: generated-ast-module-source-missing');
+  const idx = parseSrc.indexOf('module.exports');
+  const raw = normLf(idx >= 0 ? parseSrc.slice(0, idx) : parseSrc).trim()
+    .replace(/^const commonmark = require\('[^']+'\);\n?/m, 'const commonmark = CM_IMPL;\n');
+  if (!raw.includes('function parseMarkdown(') || !raw.includes('function splitTableCells(') || !raw.includes('const commonmark = CM_IMPL;')) {
+    throw new Error('build: generated-ast-module-parser-shape');
+  }
+  // vendor 为第三方冻结构建（BSD-3），注入段整体豁免 lint（源文件 checks/vendor/** 已忽略）。
+  return '// GENERATED heavy AST module (vendor CommonMark 0.31.2 + checks/markdown-ir-adapter.cjs) — do not edit by hand.\n'
+    + '// 由 node checks/build-agents.mjs 生成；plan-governor.js 经 lazy getAstModule() 在首次重型消费时加载本模块。\n'
+    + '/* eslint-disable */\nvar CM_IMPL = (function (exports, module) {\n' + normLf(vendorSrc).trim() + '\nreturn exports;\n})({}, { exports: {} });\n/* eslint-enable */\n'
+    + 'var MD_PARSE_IMPL = (function () {\n' + raw + '\nreturn { parseMarkdown, splitTableCells };\n})();\n'
+    + 'var parseMarkdown = MD_PARSE_IMPL.parseMarkdown;\n'
+    + 'var splitTableCells = MD_PARSE_IMPL.splitTableCells;\n'
+    + 'module.exports = { parseMarkdown, splitTableCells };\n';
+}
+export function buildRiskBlock(coreSrc, mcpSrc, governance) {
+  // AST 分层：本区不再拼接解析器正文（vendor/适配层已迁往 buildAstModule 生成的重型模块）；
+  //   deps.mdParse 为 getter 懒加载代理——core 初始化只读 deps.mdParse 引用（真值短路回退分支），
+  //   首次属性访问（parseMarkdown/splitTableCells）才 require('./plan-governor-ast.cjs')。
+  const body = coreBody(coreSrc);
+  const lines = body.split('\n');
+  if (!/^module\.exports = function createRiskCore\(deps\) \{$/.test(lines[0])) throw new Error('build: generated-risk-block-core-shape');
+  if (lines[lines.length - 1] !== '};') throw new Error('build: generated-risk-block-core-shape');
+  // MCP 消费裸函数体（CJS 服务入口不可覆盖 module.exports）；core 工厂壳仅 dev 端 require 使用。
+  let inner = lines.slice(1, -1).join('\n');
+  // 工厂尾部 `return { … };` 仅 dev 消费；MCP 裸区块禁止顶层 return。
+  const lastReturn = inner.lastIndexOf('\nreturn {');
+  if (lastReturn < 0) throw new Error('build: generated-risk-block-core-shape');
+  inner = inner.slice(0, lastReturn);
+  // deps.routine 单源于已加载的 spec/governance-schema.json risk.routine（替代硬编码 3）；
+  //   新鲜度检查与生成路径传同一 schema 来源，schema 变动即 stale。
+  const gov = governance || loadGovernanceSchema(path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'));
+  const routine = gov && gov.risk && gov.risk.routine;
+  if (!routine || !Number.isInteger(routine.maxFiles)) throw new Error('build: generated-risk-block-schema-routine-missing');
+  const routineLiteral = JSON.stringify(routine);
+  const depsScaffold = 'var AST_MOD_CACHE = null;\n'
+    + "function getAstModule() { if (AST_MOD_CACHE === null) AST_MOD_CACHE = require('./plan-governor-ast.cjs'); return AST_MOD_CACHE; }\n"
+    + 'var deps = { routine: ' + routineLiteral + ', mdParse: { get parseMarkdown() { return getAstModule().parseMarkdown; }, get splitTableCells() { return getAstModule().splitTableCells; } } };\n';
+  const text = normLf(mcpSrc);
+  const begin = text.indexOf(RISK_BLOCK_BEGIN);
+  const end = text.indexOf(RISK_BLOCK_END, begin);
+  if (begin < 0 || end < 0 || end <= begin) throw new Error('build: generated-risk-block-missing-anchor');
+  return RISK_BLOCK_BEGIN + '\n' + depsScaffold + inner + '\n' + RISK_BLOCK_END;
+}
+// 产物/风险文件安全读取（单一事实源）：先逐段路径守卫（拒符号链接段 + 末段非常规文件），
+//   再以 O_NONBLOCK|O_NOFOLLOW 打开并经同 fd fstat 复核普通文件后读取（防 FIFO/设备占据
+//   导致 readFileSync 永久阻塞，含守卫与读取之间的竞态窗）；ENOENT 回退 null。
+export function safeReadRegularFile(root, rel) {
+  try { assertSafeProductOutput(root, rel); }
+  catch (e) { throw new Error('build: product-read-guard: ' + String((e && e.message) || e), { cause: e }); }
+  const f = path.join(root, ...rel.split('/'));
+  const NONBLOCK = typeof fs.constants.O_NONBLOCK === 'number' ? fs.constants.O_NONBLOCK : 0;
+  const NOFOLLOW = typeof fs.constants.O_NOFOLLOW === 'number' ? fs.constants.O_NOFOLLOW : 0;
+  let fd;
+  try { fd = fs.openSync(f, fs.constants.O_RDONLY | NONBLOCK | NOFOLLOW); }
+  catch (e) {
+    if (e && e.code === 'ENOENT') return null;
+    throw e;
+  }
+  try {
+    if (!fs.fstatSync(fd).isFile()) {
+      throw new Error('build: product-read-guard: 产物路径存在但非普通文件（' + f + '）');
+    }
+    return fs.readFileSync(fd, 'utf8');
+  } finally {
+    fs.closeSync(fd);
+  }
+}
+export function checkRiskBlockFreshness(root, governance) {
+  const coreSrc = safeReadRegularFile(root, 'checks/risk-tier-core.cjs');
+  const mcpSrc = safeReadRegularFile(root, 'mcp/plan-governor.js');
+  if (coreSrc === null || mcpSrc === null) throw new Error('build: generated-risk-block-missing-anchor');
+  const text = normLf(mcpSrc);
+  const begin = text.indexOf(RISK_BLOCK_BEGIN);
+  const end = text.indexOf(RISK_BLOCK_END, begin);
+  if (begin < 0 || end < 0 || end <= begin) throw new Error('build: generated-risk-block-missing-anchor');
+  if (text.indexOf(RISK_BLOCK_BEGIN, begin + RISK_BLOCK_BEGIN.length) >= 0
+    || text.indexOf(RISK_BLOCK_END, end + RISK_BLOCK_END.length) >= 0) {
+    throw new Error('build: generated-risk-block-anchor-not-unique');
+  }
+  const expected = buildRiskBlock(coreSrc, mcpSrc, governance);
+  const actual = text.slice(begin, end + RISK_BLOCK_END.length);
+  return expected !== actual;
+}
+// 重型 AST 模块新鲜度（mcp/plan-governor-ast.cjs）：缺失/陈旧 → true（并入 stale 数组，不 throw）；
+//   恰等 → false。源（adapter/vendor）缺失属结构性错误，fail-loud throw（与风险块缺锚同口径）。
+export function checkAstModuleFreshness(root) {
+  const parseSrc = safeReadRegularFile(root, 'checks/markdown-ir-adapter.cjs');
+  const vendorSrc = safeReadRegularFile(root, 'checks/vendor/commonmark-0.31.2.cjs');
+  if (parseSrc === null || vendorSrc === null) throw new Error('build: generated-ast-module-source-missing');
+  const expected = normLf(buildAstModule(parseSrc, vendorSrc));
+  const actual = safeReadRegularFile(root, 'mcp/plan-governor-ast.cjs');
+  if (actual === null) return true;
+  return normLf(actual) !== expected;
+}
+
 export function checkFreshness(root, preloaded) {
   const { spec, profiles, governance: rawGov } = preloaded || loadSpec(root);
   // 仅当存在 runtimeProfile 产物时才强制加载 governance；「spec/blocks 整树不存在」= 编译未启用，跳过。
@@ -495,34 +623,19 @@ export function checkFreshness(root, preloaded) {
       throw new Error('build: 托管目录残留不在期望产物集的文件（build-managed-dir-residue）: ' + residues.join(', '));
     }
   }
-  return diffProducts(expected, (p) => {
-    // 1301：读取前复用写盘侧逐段软链守卫（读写守卫对称）——末段或任一父段为既有符号链接
-    //   即拒读；build: 前缀重包装经翻译闸承接，防 readFileSync 跟随链接段读盘外内容入 stale 比对。
-    //   守卫末段同时要求普通文件（FIFO/设备先拒，见 assertSafeProductOutput）。
-    try { assertSafeProductOutput(root, p); }
-    catch (e) { throw new Error('build: product-read-guard: ' + String((e && e.message) || e), { cause: e }); }
-    const f = path.join(root, ...p.split('/'));
-    // 非阻塞打开＋同 fd fstat 复核普通文件后经 fd 读取——FIFO/设备若抢占在守卫之后、
-    //   读取之前（竞态窗），O_NONBLOCK 防 open 永久阻塞（POSIX），fstat 拒非常规文件；
-    //   win32 的 O_NONBLOCK/O_NOFOLLOW 可能缺失则降级为 0（对普通文件无副作用）；
-    //   ENOENT＝产物缺失，保持原 null 回退语义不变。
-    const NONBLOCK = typeof fs.constants.O_NONBLOCK === 'number' ? fs.constants.O_NONBLOCK : 0;
-    const NOFOLLOW = typeof fs.constants.O_NOFOLLOW === 'number' ? fs.constants.O_NOFOLLOW : 0;
-    let fd;
-    try { fd = fs.openSync(f, fs.constants.O_RDONLY | NONBLOCK | NOFOLLOW); }
-    catch (e) {
-      if (e && e.code === 'ENOENT') return null;
-      throw e;
-    }
-    try {
-      if (!fs.fstatSync(fd).isFile()) {
-        throw new Error('build: product-read-guard: 产物路径存在但非普通文件（' + f + '）');
-      }
-      return fs.readFileSync(fd, 'utf8');
-    } finally {
-      fs.closeSync(fd);
-    }
-  });
+  // 风险块拼接区新鲜度并入 --check 同一口径：内容陈旧返回 true 并入 stale 数组，
+  // 结构性错误（缺标记/重复标记）仍 throw 经 freshnessFailures 翻译为 specError。
+  // 合成夹具根（无风险推导面）跳过本闸；生产根缺任一文件即 fail-loud。
+  // AST 分层后重型模块 mcp/plan-governor-ast.cjs 同口径纳入（缺失/陈旧 → stale；源缺失 → throw）。
+  const coreAbs = path.join(root, 'checks', 'risk-tier-core.cjs');
+  const mcpAbs = path.join(root, 'mcp', 'plan-governor.js');
+  const riskSurfacePresent = fs.existsSync(coreAbs) || fs.existsSync(mcpAbs);
+  const riskStale = riskSurfacePresent ? checkRiskBlockFreshness(root, governance) : false;
+  const astStale = riskSurfacePresent ? checkAstModuleFreshness(root) : false;
+  const stale = diffProducts(expected, (p) => safeReadRegularFile(root, p));
+  if (riskStale) stale.push('mcp/plan-governor.js (risk-block-stale)');
+  if (astStale) stale.push('mcp/plan-governor-ast.cjs (ast-module-stale)');
+  return stale;
 }
 
 // 守卫基础件：生成产物存在性探测（不判新鲜度——新鲜度仍归 checkFreshness/--check，不复制职责）。
@@ -749,5 +862,30 @@ if (isMain) {
     process.exit(0);
   }
   writeProducts(root, products);
+  // CLI 默认落盘路径：生成器以 canonical core 重写 MCP 风险拼接区（原子写，失败不改旧文件）。
+  const coreSrc = safeReadRegularFile(root, 'checks/risk-tier-core.cjs');
+  const mcpAbs = path.join(root, 'mcp', 'plan-governor.js');
+  const mcpCurrent = safeReadRegularFile(root, 'mcp/plan-governor.js');
+  if (coreSrc === null || mcpCurrent === null) throw new Error('build: generated-risk-block-missing-anchor');
+  const next = buildRiskBlock(coreSrc, mcpCurrent, outcome.payload.governance);
+  const text = normLf(mcpCurrent);
+  const begin = text.indexOf(RISK_BLOCK_BEGIN);
+  const end = text.indexOf(RISK_BLOCK_END, begin);
+  if (begin < 0 || end < 0 || end <= begin) throw new Error('build: generated-risk-block-missing-anchor');
+  // 仅在内容不同时写盘（字节级保持行尾风格：仓库现有文件为 LF）。
+  if (next !== text.slice(begin, end + RISK_BLOCK_END.length)) {
+    writeFileAtomicNoFollow(root, mcpAbs, text.slice(0, begin) + next + text.slice(end + RISK_BLOCK_END.length));
+  }
+  // 重型 AST 模块落盘（AST 分层）：与 checkAstModuleFreshness 同源生成，仅内容不同时写盘。
+  const astParseSrc = safeReadRegularFile(root, 'checks/markdown-ir-adapter.cjs');
+  const astVendorSrc = safeReadRegularFile(root, 'checks/vendor/commonmark-0.31.2.cjs');
+  if (astParseSrc !== null && astVendorSrc !== null) {
+    const nextAst = buildAstModule(astParseSrc, astVendorSrc);
+    const astCurrent = safeReadRegularFile(root, 'mcp/plan-governor-ast.cjs');
+    if (astCurrent === null || normLf(astCurrent) !== normLf(nextAst)) {
+      writeFileAtomicNoFollow(root, path.join(root, 'mcp', 'plan-governor-ast.cjs'), nextAst);
+      console.log('WROTE mcp/plan-governor-ast.cjs');
+    }
+  }
   console.log('BUILD OK ' + products.length + ' 件产物已生成');
 }

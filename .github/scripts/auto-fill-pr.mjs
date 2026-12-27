@@ -29,7 +29,7 @@ const EMOJI_BY_TYPE = {
 };
 
 const SCOPE_WHITELIST = [
-  'checks', 'build', 'server', 'mcp', 'governor', 'attack-ledger', 'agents',
+  'checks', 'build', 'server', 'mcp', 'governor', 'agents',
   'repo', 'utils', 'spec', 'skills', 'core', 'tests', 'whitelist-audit', 'ci',
 ];
 
@@ -56,7 +56,10 @@ const RESULT_FORBIDDEN_RE = /(exit\s*0|Exit\s*0|退出码\s*0|ALL OK)/i; // 禁�
 const RESULT_CONCLUSION_RE = /(?:(?:测试|自测|单测|检查|构建|验证|校验|检测)(?:均已|都已|全部|都|均|已)*(?:通过|成功)(?!率)|(?:全部|所有)(?:测试|自测|单测|检查|构建|验证|校验|检测)(?:均已|都已|均|都|已)?(?:通过|成功)(?!率)|\b(?:tests?|checks?|build)\s+(?:all\s+)?(?:pass(?:ed)?|succe(?:ed|ss))\b|\ball\s+(?:tests?|checks?)\s+pass(?:ed)?\b)/i;
 const CODE_TOKEN_RE = /`([^`]+)`/g;
 const PATH_EXT_RE = /\.(mjs|js|ts|md|markdown|json|ya?ml|yml|jsonc)$/;
-const FENCE_RE = /^\s{0,3}(`{3,}|~{3,})\s*(\S*)/;
+// 围栏规则镜像（自包含，与 checks/risk-tier-core.cjs FENCE_RE / riskFenceLineMatch /
+//   riskFenceCloses 逐字对齐；本文件硬红线＝零仓库内导入，故由测试期语料 parity 钉死等价）。
+//   ` {0,3}` 仅空格（不接受 Tab 缩进）；反引号围栏 info 含反引号既不开启也不闭合。
+const FENCE_RE = /^( {0,3})(`{3,}|~{3,})(.*)$/;
 const HEAD_LINE_RE = /^## (.+)$/;
 
 const VERIF_HEADING = '## 验证';
@@ -86,19 +89,27 @@ function sanitize(input) {
     .slice(0, 400);
 }
 
-// 围栏状态机（自包含，未闭合围栏一律取至文末）：返回逐行 inFence 数组。
+// 围栏行判定（镜像 core riskFenceLineMatch）：反引号围栏 info 含反引号的行既不开启也不闭合。
+function fenceLineMatch(line) {
+  const fm = FENCE_RE.exec(line);
+  if (!fm) return null;
+  if (fm[2][0] === '`' && fm[3].includes('`')) return null;
+  return { ch: fm[2][0], len: fm[2].length, info: fm[3] };
+}
+// 闭合三条件（镜像 core riskFenceCloses）：同字符、长度≥开栏、标记后仅空白。
+function fenceCloses(state, m) {
+  return m.ch === state.ch && m.len >= state.len && m.info.trim() === '';
+}
+// 围栏状态机（自包含，镜像 core 规则；未闭合围栏一律取至文末）：返回逐行 inFence 数组。
 export function fenceFlags(lines) {
   const inFence = new Array(lines.length).fill(false);
   let open = null;
   for (let i = 0; i < lines.length; i += 1) {
     inFence[i] = Boolean(open);
-    const m = FENCE_RE.exec(lines[i]);
+    const m = fenceLineMatch(lines[i]);
     if (!m) continue;
-    const marker = m[1];
-    const info = m[2] || '';
-    const ch = marker[0];
-    if (!open) { open = { ch, len: marker.length }; continue; }
-    if (ch === open.ch && info === '' && marker.length >= open.len) open = null;
+    if (!open) { open = { ch: m.ch, len: m.len }; continue; }
+    if (fenceCloses(open, m)) open = null;
   }
   return inFence;
 }
@@ -331,23 +342,20 @@ function preserveCrossRepoClosings(assembled, source) {
 // 关键词精确集：GitHub 官方 closing keywords 为 close/closed/closes + fix/fixes/fixed +
 //   resolve/resolves/resolved（`fixe` 不在集——旧 `fix(?:e[ds]?)?` 误命中，已确认关联被丢弃）。
 const KEYWORD_COVERED_RE = /\b(?:fix(?:es|ed)?|close[sd]?|resolve[sd]?)\s*:?\s*#(\d+)\b/gi;
-// 围栏区间（码点索引，左闭右开）：遮罩与声明过滤共用同一「正常闭合」判定。
-//   开栏行识别 ```/~~~（含 info string）；关栏须同型、无 info string、长度不小于开栏。
-//   未闭合围栏不构成区间，其后文本照常参与注释/声明判定。
+// 围栏区间（码点索引，左闭右开）：与 fenceFlags 共用同一围栏原语（fenceLineMatch/fenceCloses），
+//   消除两套未闭合语义分叉。未闭合围栏不构成区间，其后文本照常参与注释/声明判定。
 function fencedCodeRanges(text) {
   const ranges = [];
   let start = -1;
   let marker = null;
   let offset = 0;
   for (const line of String(text || '').split('\n')) {
-    const m = FENCE_RE.exec(line);
+    const m = fenceLineMatch(line);
     if (!m) { offset += line.length + 1; continue; }
-    const ch = m[1][0];
-    const info = m[2] || '';
     if (start === -1) {
       start = offset;
-      marker = { ch, len: m[1].length };
-    } else if (ch === marker.ch && info === '' && m[1].length >= marker.len) {
+      marker = { ch: m.ch, len: m.len };
+    } else if (fenceCloses(marker, m)) {
       ranges.push([start, offset + line.length]);
       start = -1;
       marker = null;

@@ -10,6 +10,7 @@ import {
   SCAN_ROOTS,
   scanEntryDirNames,
   unclassifiedPlatformFiles,
+  unlistedSkillDirs,
   unscannedRoots,
 } from './invariants.mjs';
 // 新鲜度闸直连命名导入：空桩期守卫删除——导出缺失时 ESM 链接期即抛 SyntaxError（fail-loud），
@@ -22,6 +23,9 @@ import { checkCommandBoundaryParity, loadCommandBoundaryParity } from './command
 import { checkReviewerChecklistParity, loadReviewerChecklistParity } from './reviewer-checklist-parity.mjs';
 import { branchParityGate, BRANCH_PARITY_GATE_IDS } from './branch-parity.mjs';
 import { RUNTIME_GATE_IDS } from './registry.mjs';
+import { checkReferenceExistence } from './reference-gate.mjs';
+// 闸 C 的登记单一事实源：DELIVERABLES 为发布脚本纯导出（main 守卫隔离，导入无副作用）。
+import { DELIVERABLES } from './publish-products.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(here, '..');
@@ -63,6 +67,17 @@ const allFiles = abs
 // （AGENT_KEYS/PRIVATE_AGENT_KEYS，键集不可自动推导）。
 for (const p of unclassifiedPlatformFiles(allFiles)) {
   pushGate('unclassified-platform-file', p, '平台治理/代理文件未登记扫描分类（CLASSES 未含该平台），闸门对其静默失效——新增平台须显式登记 CLASSES 与键集');
+}
+// 闸 C：手写技能登记差集 fail-loud——磁盘 skills/ 与投影登记 DELIVERABLES 是两张皮，磁盘新增
+// 手写技能目录若未登记 DELIVERABLES，投影管线（publish→branch-parity）结构性静默漏投；在此
+// 显式报出差集，严禁静默放行。runtime-* 为生成态产物、由 build-agents --check 托管，不属手写
+// 技能域，unlistedSkillDirs 内剔除。
+const skillsDirAbs = path.join(root, 'skills');
+if (fs.existsSync(skillsDirAbs)) {
+  const diskSkillDirs = fs.readdirSync(skillsDirAbs, { withFileTypes: true }).filter((e) => e.isDirectory()).map((e) => e.name);
+  for (const d of unlistedSkillDirs(diskSkillDirs, DELIVERABLES)) {
+    pushGate('unlisted-skill-dir', `skills/${d}/`, '手写技能目录未登记 DELIVERABLES（checks/publish-products.mjs）——投影管线会静默漏投，须显式登记');
+  }
 }
 const files = allFiles
   .filter((f) => classify(f.path) !== null)
@@ -156,6 +171,14 @@ if (productsRootState === 'invalid') {
 }
 if (productsRoot) {
   for (const v of branchParityGate(root, productsRoot)) violations.push(v);
+}
+// 引用存在性闸：文档/配置围栏外引用的脚本与文件路径必须实际存在；
+//   历史叙述经围栏剥除＋豁免登记制豁免（登记需逐条附理由）。
+try {
+  const refGate = checkReferenceExistence(root);
+  for (const v of refGate.violations) violations.push({ id: v.id, path: v.path, msg: v.msg });
+} catch (err) {
+  violations.push({ id: 'reference-gate-load-fault', path: 'checks/reference-gate.mjs', msg: '引用存在性闸装载失败: ' + (err && err.message || err) });
 }
 const branchParityIds = new Set(BRANCH_PARITY_GATE_IDS);
 for (const id of allInvariantIds()) {

@@ -5,7 +5,7 @@ import eslintConfigPrettier from 'eslint-config-prettier';
 export default [
   {
     // 工作记忆/测试产物/依赖目录不入 lint 面（.kilo 为 gitignore 代理工作记忆，非业务源码）。
-    ignores: ['.kilo/**', 'test-artifacts/**', 'node_modules/**'],
+    ignores: ['.kilo/**', 'test-artifacts/**', 'node_modules/**', 'checks/vendor/**'],
   },
   js.configs.recommended,
   {

@@ -5,10 +5,10 @@
 ### 1. 安装态：用户安装后目标工作区真实存在
 
 - `skills/<skill-name>/`：通用技能，安装到 `~/.config/kilo/skills/`、`~/.zcode/skills/`、`~/.codebuddy/skills/`、`~/.config/opencode/skills/`。
-  - 通用：plan-file-first、pwsh-gnu-bridge、branch-surgery、rework-human-clean、process-ledger-cleanup、review-triage-archaeology、git-commit-msg、lean-readme、baseline-redlist、command-delivery、zcode-plan-first。
+  - 通用：plan-file-first、pwsh-gnu-bridge、branch-surgery、rework-human-clean、process-ledger-cleanup、review-triage-archaeology、git-commit-msg、lean-readme、baseline-redlist、command-delivery、coderabbit-cli、zcode-plan-first。
   - 运行包：`skills/runtime-<platform>-<role>-governance/SKILL.md`，四端 ×（execution / plan-writer / plan-reviewer / pr-reviewer）共 16 件。
 - 平台入口：`kilocode/`、`codebuddy/`、`zcode/`、`openchamber/` 下的 `AGENTS.md` 与 `agents/*.md`，复制到对应配置目录（OpenChamber 为 `~/.config/opencode/agents/`，工作区根 `AGENTS.md` 自动注入；完整安装与 MCP 注册见 `openchamber/README.md`）。
-- `mcp/plan-governor.js`：受控终端 / 受控写 / 租约 / 台账 MCP，以 main + subagent 双实例注册进平台配置；运行时硬加载同目录 `mcp/ledger-scan-core.cjs`（台账扫描/回执单一事实源）。可直接配置指向仓库入口，无需先安装平台产物；分发安装时两文件须同目录部署。
+- `mcp/plan-governor.js`：受控终端 / 受控写 / 租约 / 台账 MCP，以 main + subagent 双实例注册进平台配置；运行时硬加载同目录 `mcp/ledger-scan-core.cjs`（台账扫描/回执单一事实源），重型 AST/IR 模块 `mcp/plan-governor-ast.cjs` 在首次重型消费时懒加载（快速模式不加载）；分发安装时三文件须同目录部署。可直接配置指向仓库入口，无需先安装平台产物。
 - 前置：便携版 PowerShell 7、PortableGit 加入 PATH；非标准安装位在 MCP 注册 env 设 `MCP_GIT_BASH` / `MCP_PWSH` 钉定（详见 `mcp/README.md` 部署注记）。
 - 目标工作区产物：计划目录（`.kilo` 下 `plans` 子目录）内的计划、证据、shadow、PR 报告、租约。
 
@@ -47,6 +47,7 @@
 
 - 规则没有生产调用方，不算规则；测试不能对真实缺陷复现红灯，不算测试；gate 不在真实入口可达，不算 gate。
 - 生成物不是事实源；selftest 夹具不是生产证明；本仓 `checks/` 不是安装后目标工作区的运行时组件。
+- 消费方判定以**安装态可达**为唯一标准：规则或机读契约的消费方只存在于开发态脚本（`checks/`）或测试套件时，装入目标工作区即死规则——推导函数再真实、测试再绿也不算活代码，不得以「存在消费方」宣称闭环。新增机读契约（如 `RISK_BASIS`）必须同步指定随安装交付组件中的机器消费入口（MCP 运行时工具或宿主执法面）；缺席时只能按纯指令文本对待并如实声明，不得宣称有机器消费方。
 - 不得用常量存在性、`|| true`、dryRun、空断言、`v.length >= 0`、拼装合法夹具代替行为验证。
 - 计划声明的文件、Replacement、锚文件必须在磁盘逐项核实；grep / read 未见即视为未落地。
 - 报告资格绑定只能证明报告可信，不能改写 `VERDICT: NO-GO`；状态机、签名、hash 绑定、writer 绑定都不能把打回变成放行。
@@ -83,6 +84,6 @@
 规则：
 
 - 改治理/生成器只在 dev；产物支不手改（`publish` 三方比对手改交付物判 `non-dev-source` fail-closed）。
-- 二象分歧文件（`README.md`、`.gitignore`、`mcp/README.md`、`.coderabbit.yaml`）两支各自维护、不投影：`.gitignore` 按 bootstrap 落 main 版；`.coderabbit.yaml` main 侧删屏蔽交付面的 `path_filters`。
+- 二象分歧文件仅 `.gitignore`（bootstrap 落 main 版、禁投影覆盖）；`README.md`、根 `AGENTS.md`、`mcp/README.md` 与 `.coderabbit.yaml` 为投影件——`README.md` 与 `mcp/README.md` 经 dev 侧 `<!-- PRODUCTS-STRIP:BEGIN/END -->` 标记剥离派生，根 `AGENTS.md` 逐字投影，`.coderabbit.yaml` 由投影脚本机械剥离 5 条屏蔽交付面的 `path_filters`。
 - 二象对账：`node checks/branch-parity.mjs <devRoot> <productsRoot>`（`run.mjs` **仅经 `BRANCH_PARITY_PRODUCTS_ROOT` env 触发、不自动探测 `../products-dev`**），逐字节比对交付集（文本 **CRLF→LF 归一**后比对，二进制原样）。
 - 详见 `BRANCH-MODEL.md`。

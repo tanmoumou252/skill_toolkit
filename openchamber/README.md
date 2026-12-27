@@ -1,24 +1,24 @@
 # openchamber
 
-OpenChamber（基于 OpenCode 的桌面客户端）平台的主代理计划流水线：主代理 `plan-writer-sp` 负责计划起草与回灌，两份复审子代理分别负责落盘计划独立复审、未提交 diff 对抗式审查，解决原生计划产物不落盘与批准即执行问题。
+OpenChamber（基于 OpenCode 的桌面客户端）平台的三子代理计划流水线（父会话编排）：子代理 `plan-writer-sp` 负责计划起草与回灌（经 `subagent` 工具派发），两份复审子代理分别负责落盘计划独立复审、未提交 diff 对抗式审查，解决原生计划产物不落盘与批准即执行问题。
 
 ## 职责边界
 
-- 负责：计划起草与回灌（主代理 plan-writer-sp）、落盘计划独立复审（plan-reviewer）、未提交 diff 对抗式审查（pr-reviewer）、探索委派纪律与三闸门分离。
+- 负责：计划起草与回灌（子代理 plan-writer-sp，经父会话派发）、落盘计划独立复审（plan-reviewer）、未提交 diff 对抗式审查（pr-reviewer）、探索委派纪律与三闸门分离。
 - 不负责：命令黑白名单（单源维护于 `mcp/plan-governor.js`）；通用授权语义（见 `skills/plan-file-first`）。
 
 ## 核心入口
 
 - always-on 约束与编排纪律: `AGENTS.md`
-- 主代理编排与计划起草: `agents/plan-writer-sp.md`（`mode: primary`）
+- 子代理编排与计划起草: `agents/plan-writer-sp.md`（`mode: subagent`）
 - 计划复审: `agents/plan-reviewer-subagent-sp.md`
 - 代码终验: `agents/pr-reviewer-subagent-sp.md`
 
 ## 消费/调用约定
 
-- 派发工具为 `subagent`（参数 `agent`），不是 `task`；复审子代理类型名须逐字精确（`plan-reviewer-subagent-sp`、`pr-reviewer-subagent-sp`），严禁近似替换；探索与独立调研必须派发内置 `explore` 子代理。`mode: primary` 代理不得经任何派发面被当作子会话派发；工具侧以 `execute` deny 与 `subagent` 白名单双层封死兜底，计划撰写权不可委派。
+- 派发工具为 `subagent`（参数 `agent`），不是 `task`；复审子代理类型名须逐字精确（`plan-reviewer-subagent-sp`、`pr-reviewer-subagent-sp`），严禁近似替换；探索与独立调研必须派发内置 `explore` 子代理。`plan-writer-sp` 为 `mode: subagent`，经 `subagent` 工具派发为 child session 起草计划；主人格会话内不切换人格（OpenCode 切换不重注入工具面，派发＝新会话从头注入）；计划撰写权专属 plan-writer-sp，父会话不内联撰写。
 - 宿主原生工具名为 `read`、`glob`、`grep`、`shell`、`edit`、`write`、`question`、`skill`；MCP 工具名为 `plan-governor-<instance>_<tool>`（主实例 `plan-governor-main_<tool>`，子实例 `plan-governor-subagent_<tool>`）。
-- 三份代理的 frontmatter 使用 `permissions` 列表，每项形如 `- action: <工具名或通配>` / `resource: "*" | <代理名>` / `effect: deny|allow`：`shell`、`edit`、`write` 逐项 `deny`；本实例 MCP 工具逐项 `allow`；对侧实例以 `plan-governor-<other-instance>_*` 通配 `deny`。主代理另含 `subagent` 派发条目：`resource: "*"` 与 `resource: general` 显式 `deny` 在前、`explore`/`plan-reviewer-subagent-sp`/`pr-reviewer-subagent-sp` 三条 `allow` 在后（最后匹配生效）；两份复审子代理各以 `subagent` `resource: "*"` 显式 `deny` 封死任何子代理派发权。
+- 三份代理的 frontmatter 使用 `permissions` 列表，每项形如 `- action: <工具名或通配>` / `resource: "*" | <代理名>` / `effect: deny|allow`：`shell`、`edit`、`write` 逐项 `deny`；本实例 MCP 工具逐项 `allow`；对侧实例以 `plan-governor-<other-instance>_*` 通配 `deny`。plan-writer-sp 另含 `subagent` 派发条目（再派复审＝深度 2，需宿主 `experimental.subagent_depth: 2`）：`resource: "*"` 与 `resource: general` 显式 `deny` 在前、`explore`/`plan-reviewer-subagent-sp`/`pr-reviewer-subagent-sp` 三条 `allow` 在后（最后匹配生效）；两份复审子代理各以 `subagent` `resource: "*"` 显式 `deny` 封死任何子代理派发权。
 - 产物按目录分流：主计划 `.kilo/plans/`、独立影子对比计划 `.kilo/plans/review/`（以 `-shadow-plan.md` 命名）、代码审查报告 `.kilo/plans/pr-review/`、测试证据与前置基线证据 `.kilo/plans/test-evidence/`。
 
 ## 平台方言与权限语义（宿主实核）
@@ -34,7 +34,7 @@ OpenChamber（基于 OpenCode 的桌面客户端）平台的主代理计划流�
 ## 生效方式（唯一权威安装说明）
 
 1. **工作区入口**：将本目录的 `AGENTS.md` 放到目标工作区根目录（OpenChamber 会把它作为工作区级 `AGENTS.md` 自动注入主会话）。若不按工作区放置，可复制到用户级回退路径 `~/.config/opencode/AGENTS.md`。本目录的 `AGENTS.md` 与 `agents/` 下文件为编译产物（由 `node checks/build-agents.mjs` 从 `spec/blocks/` 与 `spec/platform/openchamber/manifest.json` 生成，头部带 GENERATED 版本戳）；修改必须改 `spec/` 后重生成，不得直改本仓产物。
-2. **代理**：将 `agents/` 下三份文件复制到用户级目录 `~/.config/opencode/agents/`（保留文件名）。`plan-writer-sp.md` 为 `mode: primary`（主代理写计划，宿主拒绝以 `subagent` 派发它）；安装后须经 OpenChamber 的 Tab 循环/代理选择器切换选中，或在 `~/.config/opencode/opencode.json` 写入 `"default_agent": "plan-writer-sp"` 使其成为默认主代理；`plan-reviewer-subagent-sp.md` 与 `pr-reviewer-subagent-sp.md` 为 `mode: subagent`，由主代理经 `subagent` 工具派发。
+2. **代理**：将 `agents/` 下三份文件复制到用户级目录 `~/.config/opencode/agents/`（保留文件名）。三份代理均为 `mode: subagent`，由主人格会话经 `subagent` 工具派发；`~/.config/opencode/opencode.json` 须含 `"experimental": { "subagent_depth": 2 }`（OpenCode 2.5.x 默认 1，深度 2 链路必需；v2.6.x 起默认已 2）。主人格建议保持宿主默认 build 代理（不新增 `default_agent` 指向 plan-writer-sp）。
 3. **技能与运行包**：将仓库根 `skills/` 下四个 `runtime-openchamber-*` 运行包目录完整复制到 `~/.config/opencode/skills/`（保留各包内的 `SKILL.md`）；其他通用技能按需复制到 `~/.config/opencode/skills/`。`GOVERNED` 档加载器先按 `RUNTIME_PACK=skills/runtime-openchamber-<role>-governance/SKILL.md` 读取仓库级路径；仓库级 `skills/` 缺失该 pack 时回退读取 `~/.config/opencode/skills/runtime-openchamber-<role>-governance/SKILL.md`（双路径回退，禁止第三路径）。
 4. **MCP 双实例注册**：在 `~/.config/opencode/opencode.json` 写入以下配置。把 `<node.exe 路径>`、`<repo>`、`<bash 路径>`、`<pwsh 路径>` 替换为实机绝对路径；`command` 为数组（第一项为 node 可执行文件绝对路径，第二项为 `mcp/plan-governor.js` 绝对路径），环境变量键名为 `environment`，两实例均使用 `MCP_WRITE_MODE: "all"`。片段逐字可执行：
 
@@ -79,7 +79,20 @@ OpenChamber（基于 OpenCode 的桌面客户端）平台的主代理计划流�
 }
 ```
 
-5. **使配置生效**：保存 `~/.config/opencode/opencode.json` 与 agent/skill 文件后重启 OpenChamber（或在 WebUI 面板把对应 MCP 开关关了再开，等效重启），确认两实例 MCP、主代理与两份复审子代理实际加载。
+同一 `opencode.json` 须另载子代理深度配置（plan-writer-sp 再派复审子代理的深度 2 链路必需）：
+
+```jsonc
+{
+  "experimental": {
+    // 默认值演变：OpenCode 2.5.x 默认 1（单层派发），v2.6.x 起默认已 2（anomalyco/opencode#70264）
+    "subagent_depth": 2,
+  },
+}
+```
+
+本机基底 2.5.1 须显式设 2；写入后重启宿主或 WebUI 开关关了再开等效生效。
+
+5. **使配置生效**：保存 `~/.config/opencode/opencode.json` 与 agent/skill 文件后重启 OpenChamber（或在 WebUI 面板把对应 MCP 开关关了再开，等效重启），确认两实例 MCP 与三份代理产物（plan-writer-sp 为 `mode: subagent`）实际加载。
 
 ### 部署参数坑
 
@@ -101,22 +114,22 @@ OpenChamber 的请求级不携带 `runtime_scope` 载体（`com.zcode/request-co
 以下验收在完成安装并由宿主实际加载后单独执行；未执行时标记「安装态未验证」，不得用本仓开发态 selftest 冒充安装态通过。
 
 1. 核对 `~/.config/opencode/agents/` 三份代理、`~/.config/opencode/skills/runtime-openchamber-*` 四个运行包与 `~/.config/opencode/opencode.json` 双实例注册在场；重启宿主或经 WebUI 开关等效重启后确认 MCP 工具面秒级热重载、两实例工具可见。
-2. 在临时工作区根放置 `AGENTS.md`（另验证用户级回退 `~/.config/opencode/AGENTS.md` 的生效路径），切换会话至 `plan-writer-sp` 主代理（或经 `default_agent` 默认选中），确认主会话可见 `plan-governor-main_*`、不可见 `plan-governor-subagent_*`；派发 `plan-reviewer-subagent-sp`，确认子代理仅可见本角色实例工具，`shell`/`edit`/`write` 不可见，且主代理不能被 `subagent` 派发。
-3. 由主代理经 `plan-governor-main_write_scoped_file` 将计划物理落盘到 `.kilo/plans/`，确认受控写成功；验证主实例写 `review/` 被服务端拒绝、子实例写根级计划与 `test-evidence/` 被拒，并核对被拒后盘面零文件产生。
-4. 实测主代理复审闭环后向用户呈报终稿计划（路径＋摘要＋三闸门声明＋交接要点）并停止本轮：确认全程未发生 `session.create`/`session.send` 派发、未派白名单外子代理（`general` 不可派）、未就地执行绕过；实测两份复审子代理无任何子代理派发权。
+2. 在临时工作区根放置 `AGENTS.md`（另验证用户级回退 `~/.config/opencode/AGENTS.md` 的生效路径），主人格会话派发 `plan-writer-sp`，确认 child session 内 `plan-governor-main_*` 可见可用（受控写落盘成功）、`plan-governor-subagent_*` 不可见；确认 plan-writer-sp 可再派 `plan-reviewer-subagent-sp`（深度 2），且复审子代理仅可见本角色实例工具、`shell`/`edit`/`write` 不可见。
+3. 由 plan-writer-sp 子代理经 `plan-governor-main_write_scoped_file` 将计划物理落盘到 `.kilo/plans/`（child session 内 main 实例可见性即本单核心验收点），确认受控写成功；验证主实例写 `review/` 被服务端拒绝、子实例写根级计划与 `test-evidence/` 被拒，并核对被拒后盘面零文件产生。
+4. 实测 plan-writer-sp 复审闭环后向父会话回报终稿（路径＋摘要＋三闸门声明＋交接要点），父会话向用户呈报并随即停止本轮：确认全程未发生 `session.create`/`session.send` 派发、未派白名单外子代理（白名单＝`plan-writer-sp`、`explore`、`plan-reviewer-subagent-sp`、`pr-reviewer-subagent-sp`；`general` 不可派）、未就地执行绕过；实测两份复审子代理无任何子代理派发权。
 5. 分别跑一次 ROUTINE 与一次 GOVERNED 流程，核对 `RUNTIME_PACK` 双路径加载、报告必填字段与闸门裁决；核对策略叠加面下 `git remote -v` 仍被拒，并记录宿主是否在服务端审计日志中缺失被宿主 `deny` 的尝试（审计盲区）。
 6. 如实记录宿主版本、实际命令、退出码与关键输出（证据八类字段）；跑不动标「未验证」，不得伪造 Exit 0。
 
 ## 计划呈报后即停止
 
-主代理写完计划并复审闭环后，向用户呈报终稿（计划路径＋一句话目标＋分批摘要＋三闸门声明＋交接要点：执行顺序约束、已知坑、已验证结论——写在呈报消息里，不落盘交接文档）并随即停止本轮；执行方式由用户在宿主侧自行决定（如手动切换 build 代理后发送「执行此计划」）。
+plan-writer-sp 子代理写完计划并复审闭环后，向父会话回报终稿（计划路径＋一句话目标＋分批摘要＋三闸门声明＋交接要点：执行顺序约束、已知坑、已验证结论——写在呈报消息里，不落盘交接文档），父会话向用户呈报并随即停止本轮；执行方式由用户在宿主侧自行决定（如以 build 人格新开会话发送「执行此计划」）。
 
 本平台不派发执行会话、不设审批提问菜单：API 派发的会话在用户主面板不可见，弱模型执行代理有越权与治理脱缰风险；宿主亦无 kilocode 式「退出计划自动交接」工具，如需要由用户自行开发。
 
 ## 注意事项与暗坑
 
-- 宿主 `shell` 已被代理 `deny`，终端命令一律经 `plan-governor-main_exec_guarded_command` / `plan-governor-subagent_exec_guarded_command`；`edit`/`write` 亦被 `deny`，计划与报告落盘走受控写工具，业务源码在获批执行阶段才由用户切换的执行代理（build）按宿主授权方式修改。
-- 三份代理均无宿主计划模式退出工具：经 OpenCode 2.5.1 实核，宿主未注册任何 `plan_exit`/`exit_plan` 类工具；官方 `plan` 代理为只读规划代理（仅可写 `~/.opencode/plan`），退出计划模式只能由宿主切换会话代理（OpenChamber UI：Tab 循环 `cycle_agent` 或代理选择器，底层为 `session.switchAgent`）。本平台计划撰写权归 `plan-writer-sp` 主代理（可写文件、可编排复审，区别于官方只读 plan 代理），交付方式为口头呈报加计划文件路径。
+- 宿主 `shell` 已被代理 `deny`，终端命令一律经 `plan-governor-main_exec_guarded_command` / `plan-governor-subagent_exec_guarded_command`；`edit`/`write` 亦被 `deny`，计划与报告落盘走受控写工具，业务源码在获批执行阶段才由用户在宿主侧新开会话中的执行代理（build 人格）按宿主授权方式修改。
+- 三份代理均无宿主计划模式退出工具：经 OpenCode 2.5.1 实核，宿主未注册任何 `plan_exit`/`exit_plan` 类工具；官方 `plan` 代理为只读规划代理（仅可写 `~/.opencode/plan`），退出计划模式只能由宿主切换会话代理（OpenChamber UI：Tab 循环 `cycle_agent` 或代理选择器，底层为 `session.switchAgent`）。本平台计划撰写权归 `plan-writer-sp` 子代理（`mode: subagent`、经父会话派发；可写文件、可编排复审，区别于官方只读 plan 代理），交付方式为口头呈报加计划文件路径。
 - 主会话 `AGENTS.md` 的 `law3_tracks` 承载派发去重租约四项义务：派发去重租约、写后立即回读核验首行、严禁复用固定字面量、全局 guard 与目标租约取得受同一 guard 锁保护；派发前调用 `plan-governor-main_lease_acquire`，释放调用 `plan-governor-main_lease_release`。
 - 修改 `~/.config/opencode/opencode.json` 前先备份（曾观察到 `.openchamber.backup` 形态的备份文件，产生方未定案）；外部脚本改后须回读核验原文。
 - 产物目录注意定期归档，勿把租约或临时报告当作长期状态。

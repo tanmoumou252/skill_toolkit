@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { parseMarkdownDoc, riskBodyUnparsable } from './invariants.mjs';
 
 // 共享掩码扫描器（单源）：字符串感知（'…'、"…"、`…` 与 \ 转义），区分真实注释与引号内文本。
 //   mode='mask'：注释与反引号模板内容→等长空格（换行保留），位置语义不变；' 与 " 字符串逐字保留（键值/名称值须在）。
@@ -106,10 +107,13 @@ export function maskSourceComments(source, mode) {
 }
 
 export function extractKeyArray(source, name) {
-  const re = new RegExp('(?:(?<=^)|(?<=\\n))[ \\t]*const\\s+' + name + '\\s*=\\s*\\[([^\\]]*)\\]');
-  const match = re.exec(maskSourceComments(String(source || '').replace(/^\uFEFF/, ''), 'mask'));
-  if (!match) throw new Error('missing key array: ' + name);
-  const keys = [...match[1].matchAll(/'([^']+)'|"([^"]+)"/g)].map((m) => m[1] || m[2]);
+  // D4 同构：同名键数组出现多处定义不再首匹配静默取第一——歧义定义 fail-closed 抛错，
+  //   注释内定义已被 maskSourceComments 掩蔽（掩蔽面与首匹配一致）。
+  const re = new RegExp('(?:(?<=^)|(?<=\\n))[ \\t]*const\\s+' + name + '\\s*=\\s*\\[([^\\]]*)\\]', 'g');
+  const matches = [...maskSourceComments(String(source || '').replace(/^\uFEFF/, ''), 'mask').matchAll(re)];
+  if (matches.length === 0) throw new Error('missing key array: ' + name);
+  if (matches.length > 1) throw new Error('duplicate key array: ' + name);
+  const keys = [...matches[0][1].matchAll(/'([^']+)'|"([^"]+)"/g)].map((m) => m[1] || m[2]);
   return keys;
 }
 
@@ -191,10 +195,19 @@ export function parseHostBashMapMerged(texts) {
 
 export function parseBoundaryDoc(text, path) {
   const src = String(text || '');
-  const heading = /^##\s+命令边界总表/m.test(src);
-  const pointer = /mcp\/plan-governor\.js/.test(src) && /ALLOW_KEYS/.test(src) && /DENY_KEYS/.test(src) && /FORBIDDEN_KEYS/.test(src);
-  const authorization = /其余.*Ask|人工授权/.test(src);
-  const structure = /结构面警示/.test(src) || /结构闸/.test(src);
+  // 在场/指针/结构锚判定消费唯一解析器的逐行视图（围栏行 view 为空、注释掩蔽为等长空白）；
+  //   keyTable 禁令判定仍用原始行（fail-closed，不委托可见视图）。
+  const parsed = parseMarkdownDoc(src);
+  const visible = parsed.lines.map((lv) => lv.view).join('\n');
+  // A2：正文不可解析 → 全部在场判据判 false（fail-closed 拒收，不静默通过）。
+  if (riskBodyUnparsable(src)) {
+    return { path, heading: false, pointer: false, authorization: false, structure: false, keyTable: true, text: src, visible };
+  }
+  const anyLine = (re) => parsed.lines.some((lv) => re.test(lv.view));
+  const heading = anyLine(/^##\s+命令边界总表/);
+  const pointer = anyLine(/mcp\/plan-governor\.js/) && anyLine(/ALLOW_KEYS/) && anyLine(/DENY_KEYS/) && anyLine(/FORBIDDEN_KEYS/);
+  const authorization = anyLine(/其余.*Ask|人工授权/);
+  const structure = anyLine(/结构面警示/) || anyLine(/结构闸/);
   const keyLines = src.split(/\r?\n/).filter((line) => /^\s*-\s*(?:\*\*)?(?:允许|拒绝|禁入|allow|deny)(?:\*\*)?\s*[：:]/.test(line));
   const keyTable = keyLines.some((line) => {
     const stripped = line
@@ -205,7 +218,7 @@ export function parseBoundaryDoc(text, path) {
     const tokens = [...stripped.matchAll(/`([^`]+)`/g)].map((m) => m[1]);
     return tokens.filter((token) => /\s|\*/.test(token)).length >= 2;
   });
-  return { path, heading, pointer, authorization, structure, keyTable, text: src };
+  return { path, heading, pointer, authorization, structure, keyTable, text: src, visible };
 }
 
 export function checkCommandBoundaryParity(input) {
@@ -321,7 +334,10 @@ export function checkCommandBoundaryParity(input) {
       violations.push({ id: 'command-boundary-structure-anchor-incomplete', path: 'spec/anchor-library/command-structure-gates.md', msg: 'structure anchor missing tokens: ' + missing.join(',') });
     }
   }
+  // 在场类判定委托可见文本视图（围栏/HTML 注释内文本不可见）；禁止类（duplicatedTokens、keyTable）
+  //   保持原始文本取严——注释内重复散文仍拦（fail-closed），与 parseBoundaryDoc 的 keyTable 同向。
   const srcHas = (parsed, token) => Boolean(parsed && parsed.text && parsed.text.includes(token));
+  const visibleHas = (parsed, token) => Boolean(parsed && parsed.visible && parsed.visible.includes(token));
   const docs = (input && input.docs) || [];
   const requiredDocs = ['skills/plan-file-first/SKILL.md', 'skills/pwsh-gnu-bridge/SKILL.md', 'skills/README.md'];
   for (const required of requiredDocs) {
@@ -340,7 +356,7 @@ export function checkCommandBoundaryParity(input) {
     if (!parsed.authorization) violations.push({ id: 'command-boundary-doc-authorization-missing', path: parsed.path, msg: 'Ask/authorization semantics missing' });
     if (!parsed.structure) violations.push({ id: 'command-boundary-doc-structure-missing', path: parsed.path, msg: 'structure-gate semantics missing' });
     if (structureAnchor !== null && parsed.path !== 'skills/README.md') {
-      const hasRef = srcHas(parsed, 'spec/anchor-library/command-structure-gates.md') && srcHas(parsed, 'command-boundary-structure-gate');
+      const hasRef = visibleHas(parsed, 'spec/anchor-library/command-structure-gates.md') && visibleHas(parsed, 'command-boundary-structure-gate');
       if (!hasRef) violations.push({ id: 'command-boundary-doc-structure-anchor-missing', path: parsed.path, msg: 'command boundary section must reference the shared structure anchor' });
       const duplicatedTokens = ['复合链', '命令内换行', '命令替换', '--output', '外部进程派生参数'];
       if (duplicatedTokens.some((token) => srcHas(parsed, token))) {

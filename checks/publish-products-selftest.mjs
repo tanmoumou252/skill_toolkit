@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
+import { fileURLToPath } from 'node:url';
 import { publish } from './publish-products.mjs';
 
 const sha256hex = (buf) => crypto.createHash('sha256').update(buf).digest('hex');
@@ -31,11 +32,11 @@ function mkTree(files) {
   }
   return root;
 }
-const SMALL = ['mcp/ledger-scan-core.cjs', 'README.md'];
+const SMALL = ['mcp/ledger-scan-core.cjs', 'LICENSE'];
 
 // 1) 缺件 fail-closed
 {
-  const dev = mkTree([SENTINEL, 'README.md']);
+  const dev = mkTree([SENTINEL, 'LICENSE']);
   const base = mkTree([]); const tgt = path.join(base, 'products'); fs.mkdirSync(tgt, { recursive: true });
   const res = publish({ devRoot: dev, targetRoot: tgt, deliverables: SMALL });
   const rejectedPaths = (res.rejected || []).map((r) => r.path);
@@ -238,7 +239,7 @@ const SMALL = ['mcp/ledger-scan-core.cjs', 'README.md'];
 }
 
 // 13) 退役：未改 → 目标删除 + manifest 无记录；已改 → retired-modified 拒绝 + 保留
-//   （退役目标用 LICENSE——非分歧文件；README.md 属 DIVERGENT_FILES 排除面，见夹具 16）
+//   （退役目标用 LICENSE——普通交付件，通用退役语义直测；分歧面退役排除分支已随清单收缩不可达）
 {
   const RETIRE = ['mcp/ledger-scan-core.cjs', 'LICENSE'];
   const dev = mkTree([SENTINEL, ...SMALL, 'LICENSE']);
@@ -279,7 +280,8 @@ const SMALL = ['mcp/ledger-scan-core.cjs', 'README.md'];
   fs.rmSync(dev, { recursive: true, force: true }); fs.rmSync(base, { recursive: true, force: true }); fs.rmSync(outside, { recursive: true, force: true });
 }
 
-// 15) 二象 README：DELIVERABLES ∩ ALLOW_DIFF = ∅（交叉导入）；目标侧独立 README 不被触碰
+// 15) 二象分歧清单收缩：DELIVERABLES ∩ ALLOW_DIFF = ∅（交叉导入）；ALLOW_DIFF 仅 .gitignore——
+//     目标侧独立 .gitignore 不被触碰（bootstrap 落位、禁投影覆盖）
 {
   const { ALLOW_DIFF } = await import('./branch-parity.mjs');
   const { DELIVERABLES } = await import('./publish-products.mjs');
@@ -293,32 +295,90 @@ const SMALL = ['mcp/ledger-scan-core.cjs', 'README.md'];
   check('publish-divergent-single-source-identity', ALLOW_DIFF === DIVERGENT_FILES, 'ALLOW_DIFF must be the same object as DIVERGENT_FILES (single source)');
   const bpSrc = fs.readFileSync(new URL('./branch-parity.mjs', import.meta.url), 'utf8');
   check('branch-parity-no-local-alldiff-literal', !/ALLOW_DIFF = new Set\(\[/.test(bpSrc), 'branch-parity must not re-declare a local ALLOW_DIFF literal');
-  // 行为面：products 侧存在与 dev 不同的 README.md → publish（显式清单不含 README）后
+  // 行为面：products 侧存在与 dev 不同的 .gitignore → publish（交付集不含 .gitignore）后
   //   目标内容不被触碰、written 不含、manifest 无条目。
-  const dev = mkTree([SENTINEL, ...SMALL.filter((f) => f !== 'README.md')]);
-  fs.writeFileSync(path.join(dev, 'README.md'), 'DEV-README');
+  const dev = mkTree([SENTINEL, ...SMALL]);
+  fs.writeFileSync(path.join(dev, '.gitignore'), 'DEV-GITIGNORE');
   const base = mkTree([]); const tgt = path.join(base, 'products'); fs.mkdirSync(tgt, { recursive: true });
-  fs.writeFileSync(path.join(tgt, 'README.md'), 'MAIN-README-INDEPENDENT');
-  const res = publish({ devRoot: dev, targetRoot: tgt, deliverables: [SENTINEL, ...SMALL.filter((f) => f !== 'README.md')] });
+  fs.writeFileSync(path.join(tgt, '.gitignore'), 'MAIN-GITIGNORE-INDEPENDENT');
+  const res = publish({ devRoot: dev, targetRoot: tgt, deliverables: [SENTINEL, ...SMALL] });
   const man = JSON.parse(fs.readFileSync(path.join(tgt, 'PRODUCTS-MANIFEST.json'), 'utf8'));
-  check('publish-divergent-readme-untouched',
-    res.ok === true && fs.readFileSync(path.join(tgt, 'README.md'), 'utf8') === 'MAIN-README-INDEPENDENT'
-      && !(res.written || []).includes('README.md') && !man.deliverables.some((d) => d.path === 'README.md'),
+  check('publish-divergent-gitignore-untouched',
+    res.ok === true && fs.readFileSync(path.join(tgt, '.gitignore'), 'utf8') === 'MAIN-GITIGNORE-INDEPENDENT'
+      && !(res.written || []).includes('.gitignore') && !man.deliverables.some((d) => d.path === '.gitignore'),
     JSON.stringify(res));
   fs.rmSync(dev, { recursive: true, force: true }); fs.rmSync(base, { recursive: true, force: true });
 }
 
-// 16) 退役排除分歧文件：manifest 中的 README 条目在交付集移除后仅解除追踪（目标保留、不拒绝）
+// 15b) 派生行为：README 标记剥离投影（整行对＋行中内联对）——publish 落盘字节＝剥离版；
+//      manifest sha＝剥离版 sha256；未闭合标记 → publish 拒绝（throw 捕获）；注册剥离件
+//      零标记 → throw marker-missing（fail-loud，标记被误删时静默 no-op 会让 main 得 dev 完整版）。
+{
+  const README_WITH_MARKERS = [
+    '# 标题',
+    '<!-- PRODUCTS-STRIP:BEGIN -->',
+    '## 编译产物（重要）',
+    'dev-only section',
+    '<!-- PRODUCTS-STRIP:END -->',
+    '尾段 <!-- PRODUCTS-STRIP:BEGIN -->dev-inline<!-- PRODUCTS-STRIP:END --> 续后。',
+    '',
+  ].join('\n');
+  const README_STRIPPED = ['# 标题', '尾段  续后。', ''].join('\n');
+  const mkDev = () => {
+    const dev = mkTree([SENTINEL, ...SMALL]);
+    fs.writeFileSync(path.join(dev, 'README.md'), README_WITH_MARKERS, 'utf8');
+    return dev;
+  };
+  const dev = mkDev();
+  const base = mkTree([]); const tgt = path.join(base, 'products'); fs.mkdirSync(tgt, { recursive: true });
+  const res = publish({ devRoot: dev, targetRoot: tgt, deliverables: [SENTINEL, ...SMALL, 'README.md'] });
+  const written = res.ok ? fs.readFileSync(path.join(tgt, 'README.md'), 'utf8') : null;
+  check('publish-derived-readme-stripped',
+    res.ok === true && written === README_STRIPPED,
+    JSON.stringify(res) + ' written=' + JSON.stringify(written));
+  const man = JSON.parse(fs.readFileSync(path.join(tgt, 'PRODUCTS-MANIFEST.json'), 'utf8'));
+  const entry = man.deliverables.find((d) => d.path === 'README.md');
+  check('publish-derived-readme-manifest-sha',
+    !!entry && entry.sha256 === sha256hex(README_STRIPPED),
+    JSON.stringify(entry));
+  fs.rmSync(dev, { recursive: true, force: true }); fs.rmSync(base, { recursive: true, force: true });
+  // 未闭合标记 → publish 拒绝（throw 捕获，fail-loud）。
+  const devUnclosed = mkDev();
+  fs.writeFileSync(path.join(devUnclosed, 'README.md'), '前段\n<!-- PRODUCTS-STRIP:BEGIN -->\n未闭合\n', 'utf8');
+  const baseUnclosed = mkTree([]); const tgtUnclosed = path.join(baseUnclosed, 'products'); fs.mkdirSync(tgtUnclosed, { recursive: true });
+  let threwUnclosed = null;
+  try { publish({ devRoot: devUnclosed, targetRoot: tgtUnclosed, deliverables: [SENTINEL, ...SMALL, 'README.md'] }); }
+  catch (e) { threwUnclosed = String((e && e.message) || e); }
+  check('publish-derived-unclosed-marker-throws',
+    threwUnclosed !== null && /PRODUCTS-STRIP/.test(threwUnclosed),
+    'threw=' + String(threwUnclosed));
+  fs.rmSync(devUnclosed, { recursive: true, force: true }); fs.rmSync(baseUnclosed, { recursive: true, force: true });
+  // 注册剥离件零标记 → throw marker-missing。
+  const devNoMarker = mkTree([SENTINEL, ...SMALL]);
+  fs.writeFileSync(path.join(devNoMarker, 'README.md'), '# 无标记\n', 'utf8');
+  const baseNoMarker = mkTree([]); const tgtNoMarker = path.join(baseNoMarker, 'products'); fs.mkdirSync(tgtNoMarker, { recursive: true });
+  let threwNoMarker = null;
+  try { publish({ devRoot: devNoMarker, targetRoot: tgtNoMarker, deliverables: [SENTINEL, ...SMALL, 'README.md'] }); }
+  catch (e) { threwNoMarker = String((e && e.message) || e); }
+  check('publish-derived-marker-missing-throws',
+    threwNoMarker !== null && /marker-missing/.test(threwNoMarker),
+    'threw=' + String(threwNoMarker));
+  fs.rmSync(devNoMarker, { recursive: true, force: true }); fs.rmSync(baseNoMarker, { recursive: true, force: true });
+}
+
+// 16) 通用退役语义（分歧排除面收缩后退役排除分支不可达——登记为已知覆盖缺口）：
+//     manifest 中的 LICENSE 条目在交付集移除后，目标侧已被手改的副本不被静默删除——
+//     retired-modified 拒发并保留目标字节（期望值由通用退役契约推导）。
 {
   const dev = mkTree([SENTINEL, ...SMALL]);
   const base = mkTree([]); const tgt = path.join(base, 'products'); fs.mkdirSync(tgt, { recursive: true });
-  // 先以含 README 的清单建基线（模拟 manifest 中已存在 README 条目）。
+  // 先以含 LICENSE 的清单建基线（模拟 manifest 中已存在 LICENSE 条目）。
   publish({ devRoot: dev, targetRoot: tgt, deliverables: SMALL });
-  fs.writeFileSync(path.join(tgt, 'README.md'), 'MAIN-EDITED');
+  fs.writeFileSync(path.join(tgt, 'LICENSE'), 'MAIN-EDITED');
   const res = publish({ devRoot: dev, targetRoot: tgt, deliverables: ['mcp/ledger-scan-core.cjs'] });
-  check('publish-retired-divergent-untracked-not-deleted',
-    res.ok === true && fs.readFileSync(path.join(tgt, 'README.md'), 'utf8') === 'MAIN-EDITED'
-      && !JSON.parse(fs.readFileSync(path.join(tgt, 'PRODUCTS-MANIFEST.json'), 'utf8')).deliverables.some((d) => d.path === 'README.md'),
+  check('publish-retired-untracked-not-deleted',
+    res.ok === false && (res.rejected || []).some((r) => r.path === 'LICENSE' && r.reason === 'retired-modified')
+      && fs.readFileSync(path.join(tgt, 'LICENSE'), 'utf8') === 'MAIN-EDITED',
     JSON.stringify(res));
   fs.rmSync(dev, { recursive: true, force: true }); fs.rmSync(base, { recursive: true, force: true });
 }
@@ -393,28 +453,37 @@ check('publish-manifest-failure-retries-retirement', interruptedPublish(true));
   const { DELIVERABLES } = await import('./publish-products.mjs');
   const names = ['README.md', 'mcp/README.md'];
   const leaves = DELIVERABLES.map((rel) => rel.endsWith('/') ? rel + 'fixture.txt' : rel);
-  const dev = mkTree([...new Set([SENTINEL, ...leaves, ...names])]);
+  const dev = mkTree([...new Set([SENTINEL, ...leaves, ...names, '.gitignore'])]);
   // 根 package.json 与 mcp/package.json 均为受管投影件（进管线改写，JSON 解析失败
   // fail-loud）——夹具逐叶 'x' 占位对二者非法，覆写为最小合法包内容。
   fs.writeFileSync(path.join(dev, 'package.json'), JSON.stringify({ name: 'fixture-root', scripts: { docs: 'echo docs' } }, null, 2) + '\n');
   fs.writeFileSync(path.join(dev, 'mcp', 'package.json'), JSON.stringify({ name: 'fixture-mcp', scripts: { webui: 'node webui.js' } }, null, 2) + '\n');
   const base = mkTree([]);
   const tgt = path.join(base, 'products');
+  const derived = {};
   try {
     fs.mkdirSync(path.join(tgt, 'mcp'), { recursive: true });
+    // 根 README/mcp-README 为注册剥离件（零标记 fail-loud）：dev 侧整行对包裹、products 侧
+    //   旧手工副本被投影派生版覆盖（分歧清单收缩后的新语义）。
     for (const rel of names) {
-      fs.writeFileSync(path.join(dev, rel), 'dev:' + rel);
+      derived[rel] = 'derived:' + rel + '\n';
+      fs.writeFileSync(path.join(dev, rel), '<!-- PRODUCTS-STRIP:BEGIN -->\ndev-only-notes\n<!-- PRODUCTS-STRIP:END -->\n' + derived[rel]);
       fs.writeFileSync(path.join(tgt, rel), 'main:' + rel);
     }
+    fs.writeFileSync(path.join(dev, '.gitignore'), 'DEV-GITIGNORE');
+    fs.writeFileSync(path.join(tgt, '.gitignore'), 'MAIN-GITIGNORE-INDEPENDENT');
     const res = publish({ devRoot: dev, targetRoot: tgt });
     const manifestPath = path.join(tgt, 'PRODUCTS-MANIFEST.json');
     const man = res.ok && fs.existsSync(manifestPath) ? JSON.parse(fs.readFileSync(manifestPath, 'utf8')) : null;
     check('publish-default-webui-state-installed', res.ok === true && !!man &&
       man.deliverables.some((d) => d.path === 'mcp/webui-state.js') && fs.existsSync(path.join(tgt, 'mcp/webui-state.js')));
-    check('publish-default-path-both-readmes-untouched', res.ok === true && !!man && Array.isArray(man.deliverables)
+    check('publish-default-path-readmes-projected-derived', res.ok === true && !!man && Array.isArray(man.deliverables)
       && res.written.includes('mcp/ledger-scan-core.cjs') && man.deliverables.some((d) => d.path === 'mcp/ledger-scan-core.cjs')
-      && names.every((rel) => fs.existsSync(path.join(tgt, rel)) && fs.readFileSync(path.join(tgt, rel), 'utf8') === 'main:' + rel
-        && !res.written.includes(rel) && !man.deliverables.some((d) => d.path === rel)), JSON.stringify(res));
+      && names.every((rel) => fs.readFileSync(path.join(tgt, rel), 'utf8') === derived[rel]
+        && res.written.includes(rel) && man.deliverables.some((d) => d.path === rel)), JSON.stringify(res));
+    check('publish-default-path-gitignore-untouched', res.ok === true && !!man && Array.isArray(man.deliverables)
+      && fs.readFileSync(path.join(tgt, '.gitignore'), 'utf8') === 'MAIN-GITIGNORE-INDEPENDENT'
+      && !(res.written || []).includes('.gitignore') && !man.deliverables.some((d) => d.path === '.gitignore'), JSON.stringify(res));
   } finally {
     fs.rmSync(dev, { recursive: true, force: true });
     fs.rmSync(base, { recursive: true, force: true });
@@ -530,16 +599,16 @@ check('publish-manifest-failure-retries-retirement', interruptedPublish(true));
 
 // 14b) 退役读取错误记账：非 ENOENT 读取错误（路径被文件挡道等）→ retired-read-failed 拒绝，不再静默当「目标不在场」
 {
-  const dev = mkTree([SENTINEL, 'README.md']);
+  const dev = mkTree([SENTINEL, 'LICENSE']);
   const base = mkTree([]); const tgt = path.join(base, 'products'); fs.mkdirSync(tgt, { recursive: true });
-  const first = publish({ devRoot: dev, targetRoot: tgt, deliverables: ['README.md'] });
+  const first = publish({ devRoot: dev, targetRoot: tgt, deliverables: ['LICENSE'] });
   if (!first.ok) throw new Error('invalid fixture: ' + JSON.stringify(first));
   const manPath = path.join(tgt, 'PRODUCTS-MANIFEST.json');
   const man = JSON.parse(fs.readFileSync(manPath, 'utf8'));
   man.deliverables.push({ path: 'blocked-dir', sha256: sha256hex('never-matches') });
   fs.writeFileSync(manPath, JSON.stringify(man, null, 2) + '\n', 'utf8');
   fs.mkdirSync(path.join(tgt, 'blocked-dir'));
-  const res = publish({ devRoot: dev, targetRoot: tgt, deliverables: ['README.md'] });
+  const res = publish({ devRoot: dev, targetRoot: tgt, deliverables: ['LICENSE'] });
   const faulted = (res.rejected || []).some((r) => typeof r.reason === 'string' && r.reason.startsWith('retired-read-failed:'));
   check('publish-retired-read-fault-rejected', res.ok === false && faulted, JSON.stringify(res));
   fs.rmSync(dev, { recursive: true, force: true }); fs.rmSync(base, { recursive: true, force: true });
@@ -547,16 +616,16 @@ check('publish-manifest-failure-retries-retirement', interruptedPublish(true));
 
 // 14c) manifest 路径收容：'../' 条目解析越出 products 根 → manifest-path-unsafe 拒发，根外文件原样保留
 {
-  const dev = mkTree([SENTINEL, 'README.md']);
+  const dev = mkTree([SENTINEL, 'LICENSE']);
   const base = mkTree([]); const tgt = path.join(base, 'products'); fs.mkdirSync(tgt, { recursive: true });
   const evil = path.join(base, 'evil.txt'); fs.writeFileSync(evil, 'precious');
-  const first = publish({ devRoot: dev, targetRoot: tgt, deliverables: ['README.md'] });
+  const first = publish({ devRoot: dev, targetRoot: tgt, deliverables: ['LICENSE'] });
   if (!first.ok) throw new Error('invalid fixture: ' + JSON.stringify(first));
   const manPath = path.join(tgt, 'PRODUCTS-MANIFEST.json');
   const man = JSON.parse(fs.readFileSync(manPath, 'utf8'));
   man.deliverables.push({ path: '../evil.txt', sha256: sha256hex('precious') });
   fs.writeFileSync(manPath, JSON.stringify(man, null, 2) + '\n', 'utf8');
-  const res = publish({ devRoot: dev, targetRoot: tgt, deliverables: ['README.md'] });
+  const res = publish({ devRoot: dev, targetRoot: tgt, deliverables: ['LICENSE'] });
   const kept = fs.readFileSync(evil, 'utf8') === 'precious';
   check('publish-manifest-path-unsafe-rejected', res.ok === false && (res.rejected || []).some((r) => r.reason === 'manifest-path-unsafe:../evil.txt') && kept, JSON.stringify(res) + ' kept=' + kept);
   fs.rmSync(dev, { recursive: true, force: true }); fs.rmSync(base, { recursive: true, force: true });
@@ -612,7 +681,7 @@ check('publish-manifest-failure-retries-retirement', interruptedPublish(true));
 
 // 16) 首建目标根的既存父段为 junction → 拒发且外侧零落点。
 {
-  const dev = mkTree([SENTINEL, 'README.md']);
+  const dev = mkTree([SENTINEL, 'LICENSE']);
   const base = mkTree([]);
   const outside = mkTree([]);
   const link = path.join(base, 'link-parent');
@@ -624,7 +693,7 @@ check('publish-manifest-failure-retries-retirement', interruptedPublish(true));
   } else {
     const tgt = path.join(link, 'products');
     const before = fs.readdirSync(outside).sort().join(',');
-    const res = publish({ devRoot: dev, targetRoot: tgt, deliverables: ['README.md'] });
+    const res = publish({ devRoot: dev, targetRoot: tgt, deliverables: ['LICENSE'] });
     const after = fs.readdirSync(outside).sort().join(',');
     check('publish-target-root-parent-symlink-rejected',
       res.ok === false && (res.rejected || []).some((r) => r.reason === 'target-root-parent-symlink')
@@ -637,7 +706,7 @@ check('publish-manifest-failure-retries-retirement', interruptedPublish(true));
 
 // 17) manifest 登记退役候选的祖先 junction → 预检先于读取拒绝。
 {
-  const dev = mkTree([SENTINEL, 'README.md']);
+  const dev = mkTree([SENTINEL, 'LICENSE']);
   const base = mkTree([]); const tgt = path.join(base, 'products'); fs.mkdirSync(tgt, { recursive: true });
   const outside = mkTree(['skills/old/fixture.txt']);
   fs.writeFileSync(path.join(outside, 'skills', 'old', 'fixture.txt'), 'precious');
@@ -653,7 +722,7 @@ check('publish-manifest-failure-retries-retirement', interruptedPublish(true));
     const reads = [];
     fs.readFileSync = function (...a) { reads.push(String(a[0])); return origRead.apply(this, a); };
     let res;
-    try { res = publish({ devRoot: dev, targetRoot: tgt, deliverables: ['README.md'] }); }
+    try { res = publish({ devRoot: dev, targetRoot: tgt, deliverables: ['LICENSE'] }); }
     finally { fs.readFileSync = origRead; }
     check('publish-retired-candidate-preflight-before-read',
       res.ok === false && (res.rejected || []).some((r) => r.path === 'skills/old/fixture.txt' && r.reason === 'target-ancestor-link')
@@ -781,7 +850,7 @@ check('publish-manifest-failure-retries-retirement', interruptedPublish(true));
 // 27) 既有目标根的祖先段为 junction → 拒发 target-root-parent-symlink，外侧零落点。
 //     修复前该形态零祖先校验：publish ok:true 且字节落在链接目标（逃逸实证）。
 {
-  const dev = mkTree([SENTINEL, 'README.md']);
+  const dev = mkTree([SENTINEL, 'LICENSE']);
   const base = mkTree([]);
   const outside = mkTree([]);
   fs.mkdirSync(path.join(outside, 'products'), { recursive: true });
@@ -793,7 +862,7 @@ check('publish-manifest-failure-retries-retirement', interruptedPublish(true));
     console.log('SKIP publish-existing-root-ancestor-symlink-rejected (symlink unsupported)');
   } else {
     const tgt = path.join(link, 'products');
-    const res = publish({ devRoot: dev, targetRoot: tgt, deliverables: ['README.md'] });
+    const res = publish({ devRoot: dev, targetRoot: tgt, deliverables: ['LICENSE'] });
     const outsideEntries = fs.readdirSync(outside).sort().join(',');
     check('publish-existing-root-ancestor-symlink-rejected',
       res.ok === false && (res.rejected || []).some((r) => r.reason === 'target-root-parent-symlink')
@@ -808,14 +877,14 @@ check('publish-manifest-failure-retries-retirement', interruptedPublish(true));
 //   读取命中摘要后按 delete 进入 unlink（目标文件被删＝红）。期望值由「歧义拼写 fail-closed」
 //   契约推导：拒发 + 目标字节原样保留。
 {
-  const dev = mkTree([SENTINEL, 'README.md']);
+  const dev = mkTree([SENTINEL, 'LICENSE']);
   const base = mkTree([]); const tgt = path.join(base, 'products'); fs.mkdirSync(tgt, { recursive: true });
   fs.mkdirSync(path.join(tgt, 'a'), { recursive: true });
   const victim = path.join(tgt, 'x');
   fs.writeFileSync(victim, 'precious');
   const manPath = path.join(tgt, 'PRODUCTS-MANIFEST.json');
   fs.writeFileSync(manPath, JSON.stringify({ deliverables: [{ path: 'a/../x', sha256: sha256hex('precious') }] }), 'utf8');
-  const res = publish({ devRoot: dev, targetRoot: tgt, deliverables: ['README.md'] });
+  const res = publish({ devRoot: dev, targetRoot: tgt, deliverables: ['LICENSE'] });
   const kept = fs.existsSync(victim) && fs.readFileSync(victim, 'utf8') === 'precious';
   check('publish-manifest-ambiguous-dotdot-refused',
     res.ok === false && (res.rejected || []).some((r) => r.reason === 'manifest-path-ambiguous:a/../x') && kept,
@@ -1356,7 +1425,7 @@ if (typeof pubMod.projectPackageBytes === 'function') {
   const dev = mkTree([SENTINEL, ...SMALL]);
   const base = mkTree([]); const tgt = path.join(base, 'products'); fs.mkdirSync(tgt, { recursive: true });
   try {
-    const first = publish({ devRoot: dev, targetRoot: tgt, deliverables: ['README.md'] });
+    const first = publish({ devRoot: dev, targetRoot: tgt, deliverables: ['LICENSE'] });
     if (!first.ok) throw new Error('fixture init failed: ' + JSON.stringify(first));
     const blocked = path.join(tgt, 'mcp', 'ledger-scan-core.cjs');
     fs.mkdirSync(blocked, { recursive: true });
@@ -1614,6 +1683,26 @@ if (typeof pubMod.projectPackageBytes === 'function') {
     'openchamber/README.md',
   ];
   check('publish-deliverables-includes-openchamber', required.every((d) => DELIVERABLES.includes(d)), required.filter((d) => !DELIVERABLES.includes(d)).join(','));
+}
+
+// canonical 风险 core 不进交付白名单（拼接交付，不留第二 twin）；MCP 拼接区须与 canonical 一致。
+{
+  const { DELIVERABLES } = await import('./publish-products.mjs');
+  const { buildRiskBlock } = await import('./build-agents.mjs');
+  const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+  const corePath = path.join(root, 'checks', 'risk-tier-core.cjs');
+  check('publish-risk-core-excluded-from-deliverables', !DELIVERABLES.includes('checks/risk-tier-core.cjs'), JSON.stringify(DELIVERABLES.filter((d) => String(d).includes('risk-tier-core'))));
+  if (!fs.existsSync(corePath)) {
+    check('publish-mcp-risk-block-matches-canonical', false, 'canonical core 不存在');
+  } else {
+    const coreSrc = fs.readFileSync(corePath, 'utf8');
+    const mcpSrc = fs.readFileSync(path.join(root, 'mcp', 'plan-governor.js'), 'utf8');
+    const needle = buildRiskBlock(coreSrc, mcpSrc);
+    const begin = mcpSrc.indexOf('// RISK-TIER-CORE:BEGIN');
+    const end = mcpSrc.indexOf('// RISK-TIER-CORE:END', begin);
+    const actual = begin >= 0 && end >= 0 ? mcpSrc.slice(begin, end + '// RISK-TIER-CORE:END'.length) : null;
+    check('publish-mcp-risk-block-matches-canonical', !!actual && actual === needle, 'canonical 拼接区与 mcp 不一致');
+  }
 }
 
 process.exit(failures === 0 ? 0 : 1);

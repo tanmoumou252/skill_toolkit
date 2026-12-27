@@ -4,14 +4,14 @@
 
 ## 推导口径（反推）
 
-以四端现存手写 AGENTS.md 为蓝本多方对勘：**逐字相同者入共享块，不同者原封不动做成平台插槽值或平台独有块**。验收标准：生成产物与各端原稿逐字一致（允许差异 = 头部版本戳行与末行换行归一——build 以 trimEnd 后补单个换行收尾，原稿「文件末尾无换行」形态被归一）。正本取 kilocode 端（A 类修齐正本），kilocode/codebuddy 的 AGENTS.md 与原稿逐字等价；zcode 的平台差（EXECUTING 措辞、租约载体条款、直连派发参数头节、写作权五条）全部经插槽与独有块承载；openchamber 以 kilocode/codebuddy 的主编排拓扑为骨架（plan-writer 为 `mode: primary` 主代理而非子代理，计划撰写权不可委派），差异经插槽与独有块承载（派发工具 `subagent`、加载器 `read`、`permissions` 列表、MCP 工具名 `plan-governor-<instance>_<tool>`、`MCP_WRITE_MODE=all` 实例身份闸、平台独有 always-on 探索委派约束）。
+以四端现存手写 AGENTS.md 为蓝本多方对勘：**逐字相同者入共享块，不同者原封不动做成平台插槽值或平台独有块**。验收标准：生成产物与各端原稿逐字一致（允许差异 = 头部版本戳行与末行换行归一——build 以 trimEnd 后补单个换行收尾，原稿「文件末尾无换行」形态被归一）。正本取 kilocode 端（A 类修齐正本），kilocode/codebuddy 的 AGENTS.md 与原稿逐字等价；zcode 的平台差（EXECUTING 措辞、租约载体条款、直连派发参数头节、写作权五条）全部经插槽与独有块承载；openchamber 以 zcode 式子代理编排拓扑为骨架（plan-writer 为 `mode: subagent` 子代理，父会话派发起草；agent 文件名沿用 `plan-writer-sp.md` 不随方言改名），差异经插槽与独有块承载（派发工具 `subagent`、加载器 `read`、`permissions` 列表、MCP 工具名 `plan-governor-<instance>_<tool>`、`MCP_WRITE_MODE=all` 实例身份闸、平台独有 always-on 探索委派约束）。
 
 ## 块与插槽
 
 | 块 | 四端 | 插槽 |
 | --- | --- | --- |
 | `agents-md-shell-policy` | 共享（四端逐字同） | — |
-| `agents-md-plan-authorship` | 共享骨架（标题四端同） | `plan_authorship_rules`（kilo 3 条 / codebuddy 2 条 / zcode 5 条 / openchamber 5 条，各端原文） |
+| `agents-md-plan-authorship` | 共享骨架（标题四端同） | `plan_authorship_rules`（kilo 3 条 / codebuddy 2 条 / zcode 5 条 / openchamber 6 条，各端原文） |
 | `agents-md-execution-iron-laws` | 共享骨架（铁律 1/2/4 四端逐字同） | `iron_laws_title`、`iron_laws_preamble`、`exec_stage_noun`、`rework_reporter`、`terminate_lead`、`delivery_gate_lead`、`law3_tracks`（轨道 A/B，zcode/openchamber 含租约载体条款）、`carrier_note` |
 | `direct-dispatch-header` | zcode 独有 | — |
 | `agents-md-hygiene-supplements` | 共享（四端除复审者类型名与派发工具名外逐字同） | `pr_reviewer_type`、`dispatch_tool`（kilocode/codebuddy/zcode 为 `task`，openchamber 为 `subagent`） |
@@ -22,7 +22,7 @@ openchamber 平台方言：agent frontmatter 使用 `mode`、`color` 与 `permis
 
 ## agents 十二文件 body 块
 
-十二份 agents 产物各由一个槽位骨架块承载，实际块库为 5 块：`body-shared-plan-writer.md`、`body-shared-plan-reviewer.md`、`body-shared-pr-reviewer.md`（四端共享角色）、`body-zcode-plan-writer.md`（zcode plan-writer 独有）与 `body-openchamber-plan-writer.md`（openchamber plan-writer 独有，去 ZCode 方言并改 openchamber 工具名与 all 档实例身份闸；定位 `mode: primary` 主代理编排与计划撰写，含平台独有探索委派约束）；块体内 `{{gN}}` 槽位由各端 manifest 的 `slots` 逐值替换，槽位之外的字面行为四端共享面（逐字相同）。改某端散文＝改该端 manifest 对应 slots 值，改四端共享面＝改块体槽位之外字面行；改完运行 `node checks/build-agents.mjs` 重生成。
+十二份 agents 产物各由一个槽位骨架块承载，实际块库为 5 块：`body-shared-plan-writer.md`、`body-shared-plan-reviewer.md`、`body-shared-pr-reviewer.md`（四端共享角色）、`body-zcode-plan-writer.md`（zcode plan-writer 独有）与 `body-openchamber-plan-writer.md`（openchamber plan-writer 独有，去 ZCode 方言并改 openchamber 工具名与 all 档实例身份闸；定位 `mode: subagent` 子代理编排与计划撰写，含平台独有探索委派约束）；块体内 `{{gN}}` 槽位由各端 manifest 的 `slots` 逐值替换，槽位之外的字面行为四端共享面（逐字相同）。改某端散文＝改该端 manifest 对应 slots 值，改四端共享面＝改块体槽位之外字面行；改完运行 `node checks/build-agents.mjs` 重生成。
 
 ## 预留块（已迁往 spec/anchor-library/）
 

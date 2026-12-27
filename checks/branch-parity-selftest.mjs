@@ -137,13 +137,42 @@ const rm = (r) => fs.rmSync(r, { recursive: true, force: true });
   rm(dev); rm(prodSame); rm(prodDrift); rm(prodMissing);
 }
 
-// 7) branch-parity-allowdiff-respected：白名单项差异不判红
+// 7) branch-parity-allowdiff-respected：白名单项差异不判红（分歧清单收缩后白名单仅 .gitignore）
 {
-  const dev = mkTree([{ path: 'README.md', content: 'dev readme' }, { path: 'mcp/x.cjs', content: 'same' }]);
-  const prod = mkTree([{ path: 'README.md', content: 'main readme' }, { path: 'mcp/x.cjs', content: 'same' }]);
-  const res = compareTrees(dev, prod, { deliverables: ['README.md', 'mcp/x.cjs'] });
-  check('branch-parity-allowdiff-respected', res.ok === true && ALLOW_DIFF.has('README.md'), JSON.stringify(res));
+  const dev = mkTree([{ path: '.gitignore', content: 'dev gitignore' }, { path: 'mcp/x.cjs', content: 'same' }]);
+  const prod = mkTree([{ path: '.gitignore', content: 'main gitignore' }, { path: 'mcp/x.cjs', content: 'same' }]);
+  const res = compareTrees(dev, prod, { deliverables: ['.gitignore', 'mcp/x.cjs'] });
+  check('branch-parity-allowdiff-respected', res.ok === true && ALLOW_DIFF.has('.gitignore'), JSON.stringify(res));
   rm(dev); rm(prod);
+}
+
+// 7b) branch-parity-coderabbit-derived-compare：.coderabbit.yaml 经同源派生函数比对——
+//     dev 侧含 5 条禁用过滤 vs products 剥离版 → 零漂移；products 侧保留 5 条 → content-drift 红。
+{
+  const CODERABBIT_FILTERS = '    - "!kilocode/**"\n    - "!codebuddy/**"\n    - "!zcode/**"\n    - "!openchamber/**"\n    - "!skills/runtime-*/**"\n';
+  const dev = mkTree([{ path: '.coderabbit.yaml', content: 'reviews:\n  path_filters:\n' + CODERABBIT_FILTERS }]);
+  const prodStripped = mkTree([{ path: '.coderabbit.yaml', content: 'reviews:\n  path_filters:\n' }]);
+  const prodBlocked = mkTree([{ path: '.coderabbit.yaml', content: 'reviews:\n  path_filters:\n' + CODERABBIT_FILTERS }]);
+  const okRes = compareTrees(dev, prodStripped, { deliverables: ['.coderabbit.yaml'] });
+  const driftRes = compareTrees(dev, prodBlocked, { deliverables: ['.coderabbit.yaml'] });
+  check('branch-parity-coderabbit-derived-compare',
+    okRes.ok === true && driftRes.ok === false && (driftRes.violations || []).some((v) => v.path === '.coderabbit.yaml' && v.reason === 'content-drift'),
+    JSON.stringify({ ok: okRes, drift: driftRes }));
+  rm(dev); rm(prodStripped); rm(prodBlocked);
+}
+
+// 7c) branch-parity-readme-marker-derived-compare：README 标记剥离派生比对——dev 含标记 vs
+//     products 剥离版 → 零漂移；products 未剥离（仍带标记）→ content-drift 红。
+{
+  const dev = mkTree([{ path: 'README.md', content: '# 标题\n<!-- PRODUCTS-STRIP:BEGIN -->\ndev-only\n<!-- PRODUCTS-STRIP:END -->\n尾段\n' }]);
+  const prodStripped = mkTree([{ path: 'README.md', content: '# 标题\n尾段\n' }]);
+  const prodUnstripped = mkTree([{ path: 'README.md', content: '# 标题\n<!-- PRODUCTS-STRIP:BEGIN -->\ndev-only\n<!-- PRODUCTS-STRIP:END -->\n尾段\n' }]);
+  const okRes = compareTrees(dev, prodStripped, { deliverables: ['README.md'] });
+  const driftRes = compareTrees(dev, prodUnstripped, { deliverables: ['README.md'] });
+  check('branch-parity-readme-marker-derived-compare',
+    okRes.ok === true && driftRes.ok === false && (driftRes.violations || []).some((v) => v.path === 'README.md' && v.reason === 'content-drift'),
+    JSON.stringify({ ok: okRes, drift: driftRes }));
+  rm(dev); rm(prodStripped); rm(prodUnstripped);
 }
 
 // 8) branch-parity-gate-ids-tagged：聚合入口把漂移归入登记 id（run.mjs 常驻闸消费面）

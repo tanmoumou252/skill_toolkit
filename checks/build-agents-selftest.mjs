@@ -408,6 +408,24 @@ if (typeof fs.constants.O_NOFOLLOW === 'number' && fs.constants.O_NOFOLLOW > 0) 
     }
   });
 
+  assertCheck('writer-packs-chain-violations-stop-dispatch', () => {
+    // 四端 writer pack 均须含链序熔断消费条款：调用 validate_report_semantics 检查
+    // chainViolations、非空即停派、无视 pass、判 ESCALATE_TO_HUMAN（删除任一端条款即红）。
+    for (const output of [
+      'skills/runtime-kilocode-plan-writer-governance/SKILL.md',
+      'skills/runtime-codebuddy-plan-writer-governance/SKILL.md',
+      'skills/runtime-zcode-plan-writer-governance/SKILL.md',
+      'skills/runtime-openchamber-plan-writer-governance/SKILL.md'
+    ]) {
+      const text = fs.readFileSync(path.join(selftestRoot, output), 'utf8');
+      assert.ok(text.includes('validate_report_semantics'), output + ' must instruct validate_report_semantics call');
+      assert.ok(text.includes('chainViolations'), output + ' must check chainViolations');
+      assert.ok(text.includes('立即停止派发') || text.includes('停止派发'), output + ' must stop dispatch on non-empty chainViolations');
+      assert.ok(text.includes('无论 `pass` 为何') || text.includes('无论 pass 为何'), output + ' must ignore pass when chainViolations non-empty');
+      assert.ok(text.includes('ESCALATE_TO_HUMAN'), output + ' must escalate to human');
+    }
+  });
+
   assertCheck('generated-routine-fast-pack-contract', () => {
     const entries = [
       { output: 'kilocode/AGENTS.md', profile: 'execution' },
@@ -603,5 +621,129 @@ assertCheck('build-managed-dir-residue-deeper-product-placement', () => {
     buildNs.checkFreshness(root, preloaded); // 对照组：无残留不得抛错
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
 });
+
+// —— 风险块生成器：确定性 / 敏感性 / 标记唯一 / 正文禁标记 / 原子写 ——
+{
+  const coreSrc = fs.readFileSync(new URL('./risk-tier-core.cjs', import.meta.url), 'utf8');
+  const mcpSrc = fs.readFileSync(new URL('../mcp/plan-governor.js', import.meta.url), 'utf8');
+  const marker = () => ({ b: buildNs.RISK_BLOCK_BEGIN, e: buildNs.RISK_BLOCK_END });
+  const built = buildNs.buildRiskBlock(coreSrc, mcpSrc);
+  check('risk-block-build-deterministic', built === buildNs.buildRiskBlock(coreSrc, mcpSrc), 'same input must yield byte-identical block');
+  check('risk-block-markers-unique',
+    mcpSrc.split(marker().b).length === 2 && mcpSrc.split(marker().e).length === 2
+      && coreSrc.split(marker().b).length === 2 && coreSrc.split(marker().e).length === 2,
+    'BEGIN/END 标记须在两文件各恰一次');
+  check('risk-block-core-body-excludes-markers', (() => {
+    const inner = coreSrc.slice(coreSrc.indexOf(buildNs.RISK_BLOCK_BEGIN) + buildNs.RISK_BLOCK_BEGIN.length, coreSrc.indexOf(buildNs.RISK_BLOCK_END));
+    return !inner.includes(buildNs.RISK_BLOCK_BEGIN) && !inner.includes(buildNs.RISK_BLOCK_END);
+  })(), 'core 正文禁含标记字面量');
+  const tamperedCore = coreSrc.replace('const RISK_BASIS_LINE_RE =', 'const RISK_BASIS_LINE_RE_X =');
+  let riskStale;
+  let riskStaleThrew = false;
+  try {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'risk-block-stale-'));
+    try {
+      fs.mkdirSync(path.join(root, 'checks')); fs.mkdirSync(path.join(root, 'mcp'));
+      fs.writeFileSync(path.join(root, 'checks', 'risk-tier-core.cjs'), tamperedCore);
+      fs.writeFileSync(path.join(root, 'mcp', 'plan-governor.js'), mcpSrc);
+      riskStale = buildNs.checkRiskBlockFreshness(root);
+    } finally { fs.rmSync(root, { recursive: true, force: true }); }
+  } catch (e) { riskStaleThrew = true; riskStale = String((e && e.message) || e); }
+  check('risk-block-drift-returned-not-thrown',
+    riskStale === true && riskStaleThrew === false,
+    '内容陈旧须返回 true 交由 stale 数组处理，不得 throw 阻断默认生成路径：' + String(riskStale));
+  // 结构错误（缺/重复标记）仍 fail-closed throw，不并入可修复 stale。
+  check('risk-block-structural-error-still-throws', (() => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'risk-block-struct-'));
+    try {
+      fs.mkdirSync(path.join(root, 'checks')); fs.mkdirSync(path.join(root, 'mcp'));
+      fs.writeFileSync(path.join(root, 'checks', 'risk-tier-core.cjs'), coreSrc);
+      fs.writeFileSync(path.join(root, 'mcp', 'plan-governor.js'), mcpSrc.replace(buildNs.RISK_BLOCK_BEGIN, ''));
+      try { buildNs.checkRiskBlockFreshness(root); return false; }
+      catch (e) { return /generated-risk-block-missing-anchor/.test(String((e && e.message) || e)); }
+    } finally { fs.rmSync(root, { recursive: true, force: true }); }
+  })(), '缺标记必须 throw structural error');
+  // A：buildRiskBlock 从已加载 schema 的 risk.routine 注入 maxFiles 等常量，不再硬编码 3；
+  //   新鲜度检查与生成共用同一 schema 来源——传入改动的 maxFiles 即产出不同的 depsScaffold。
+  check('risk-block-injects-schema-routine', (() => {
+    const gov = { risk: { routine: { maxFiles: 7, codeOrConfig: false, enforcementOrSecurity: false, externalSideEffect: false, crossModule: false } } };
+    const withSchema = buildNs.buildRiskBlock(coreSrc, mcpSrc, gov);
+    const defaultBuilt = buildNs.buildRiskBlock(coreSrc, mcpSrc);
+    return /"maxFiles":7/.test(withSchema) && !/"maxFiles":7/.test(defaultBuilt) && /"maxFiles":3/.test(defaultBuilt);
+  })(), 'buildRiskBlock 须按传入 schema risk.routine 注入 maxFiles（替代硬编码 3）');
+  // E2 回归：风险块不再注入第二份围栏扫描器（单源＝core 内 riskMaskNonSemantic 联合扫描），
+  //   杜绝 invariants.scanFences 与风险块围栏态漂移的历史根因。
+  check('risk-block-no-duplicate-fence-scanner',
+    buildNs.RISK_BLOCK_SCANFENCES_SOURCE === null
+      && !built.includes('riskScanFencesFrozen') && !built.includes('scanFences:'),
+    '风险块不得注入独立围栏扫描器');
+  // 原子写失败目标逐字节不变（目标为目录占据时 rename 拒绝，既有文件内容无）。
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'risk-block-atomic-'));
+  try {
+    const dirTarget = path.join(root, 'skills', 'runtime-x');
+    fs.mkdirSync(dirTarget, { recursive: true });
+    const before = fs.readdirSync(dirTarget).join('|');
+    let threw = false;
+    try { buildNs.writeFileAtomicNoFollow(root, dirTarget, 'REPLACED'); } catch { threw = true; }
+    check('risk-block-atomic-write-rollback', threw && fs.readdirSync(dirTarget).join('|') === before, '失败路径目标须逐字节不变');
+  } finally { fs.rmSync(root, { recursive: true, force: true }); }
+}
+
+// —— 快速模式 AST 分层契约（计划 20261226221215 Task 1）——
+// 期望值由契约推导：风险拼接区＝轻量权限核心（零解析器正文），重型 AST（vendor + 适配层）
+//   迁往独立生成模块 mcp/plan-governor-ast.cjs，经 lazy deps.mdParse 在调用时才加载。
+// 触发域：buildRiskBlock/buildAstModule/checkAstModuleFreshness 任一改动；不该触发域：两者之外。
+{
+  const coreSrc = fs.readFileSync(new URL('./risk-tier-core.cjs', import.meta.url), 'utf8');
+  const mcpSrc = fs.readFileSync(new URL('../mcp/plan-governor.js', import.meta.url), 'utf8');
+  // 1) 风险拼接区不得再内联解析器：CM_IMPL / MD_PARSE_IMPL / commonmark 版本字面量零残留。
+  const builtLight = buildNs.buildRiskBlock(coreSrc, mcpSrc);
+  check('risk-block-no-inline-parser',
+    !builtLight.includes('CM_IMPL') && !builtLight.includes('MD_PARSE_IMPL') && !builtLight.includes('commonmark 0.31.2'),
+    'buildRiskBlock 输出仍内联 vendor/解析器正文（AST 分层未生效）');
+  // 1b) 风险拼接区必须携带 lazy mdParse 注入（调用时才 require 重型模块）。
+  check('risk-block-lazy-mdparse-injected',
+    /mdParse:\s*\{[\s\S]*get parseMarkdown\(\)/.test(builtLight)
+      && /get splitTableCells\(\)/.test(builtLight)
+      && /require\('\.\/plan-governor-ast\.cjs'\)/.test(builtLight),
+    'buildRiskBlock 缺 lazy deps.mdParse 注入（getAst 懒加载未接线）');
+  // 2) buildAstModule 形状契约：含 vendor 正文、MD_PARSE_IMPL、以固定 exports 行收尾。
+  const adapterFixture = "const commonmark = require('./vendor/commonmark-0.31.2.cjs');\n"
+    + 'function parseMarkdown(t) { return String(t); }\n'
+    + 'function splitTableCells(x) { return x; }\n'
+    + 'module.exports = { parseMarkdown, splitTableCells };\n';
+  const vendorFixture = 'module.exports = function () { return { ok: true }; };\n';
+  let astErr = '';
+  let astMod = null;
+  try { astMod = buildNs.buildAstModule(adapterFixture, vendorFixture); }
+  catch (e) { astErr = String((e && e.message) || e); }
+  check('ast-module-buildable', astErr === '' && typeof astMod === 'string', astErr || 'buildAstModule 不可用');
+  check('ast-module-shape', typeof astMod === 'string'
+    && astMod.includes('MD_PARSE_IMPL')
+    && astMod.includes('var CM_IMPL = (function (exports, module) {')
+    && astMod.includes('const commonmark = CM_IMPL;')
+    && astMod.trimEnd().endsWith('module.exports = { parseMarkdown, splitTableCells };'),
+    'buildAstModule 缺 vendor/MD_PARSE_IMPL/固定 exports 收尾');
+  // 2b) buildAstModule 缺源 fail-loud（不静默产出半成品模块）。
+  let missingSrcErr = '';
+  try { buildNs.buildAstModule(null, vendorFixture); } catch (e) { missingSrcErr = String((e && e.message) || e); }
+  check('ast-module-missing-source-fail-loud', /^build:/.test(missingSrcErr), 'buildAstModule 缺源未抛 build: 前缀错: ' + (missingSrcErr || '未抛错'));
+  // 3) AST 模块新鲜度：缺失/陈旧 → true，恰等 → false（与风险块 stale 同口径，不 throw）。
+  assertCheck('ast-module-freshness-missing-and-stale', () => {
+    const r = fs.mkdtempSync(path.join(os.tmpdir(), 'ast-module-fresh-'));
+    try {
+      fs.mkdirSync(path.join(r, 'checks', 'vendor'), { recursive: true });
+      fs.mkdirSync(path.join(r, 'mcp'), { recursive: true });
+      fs.writeFileSync(path.join(r, 'checks', 'markdown-ir-adapter.cjs'), adapterFixture, 'utf8');
+      fs.writeFileSync(path.join(r, 'checks', 'vendor', 'commonmark-0.31.2.cjs'), vendorFixture, 'utf8');
+      assert.equal(buildNs.checkAstModuleFreshness(r), true, 'AST 模块缺失须判 stale');
+      const expected = buildNs.buildAstModule(adapterFixture, vendorFixture);
+      fs.writeFileSync(path.join(r, 'mcp', 'plan-governor-ast.cjs'), expected, 'utf8');
+      assert.equal(buildNs.checkAstModuleFreshness(r), false, 'AST 模块恰等须判新鲜');
+      fs.writeFileSync(path.join(r, 'mcp', 'plan-governor-ast.cjs'), expected + '\n// tampered\n', 'utf8');
+      assert.equal(buildNs.checkAstModuleFreshness(r), true, 'AST 模块内容陈旧须判 stale');
+    } finally { fs.rmSync(r, { recursive: true, force: true }); }
+  });
+}
 
 process.exit(failures === 0 ? 0 : 1);

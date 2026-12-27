@@ -3,7 +3,8 @@ param(
     [Parameter()]
     [ValidateNotNullOrEmpty()]
     [string] $TargetRoot = $HOME,
-    # MCP 运行时部署位（建议绝对路径）：显式传入才部署 mcp/plan-governor.js＋mcp/ledger-scan-core.cjs；
+    # MCP 运行时部署位（建议绝对路径）：显式传入才部署 mcp 运行时 7 件
+    #   （plan-governor.js、plan-governor-ast.cjs、ledger-scan-core.cjs、webui.js、webui-state.js、webui-client.html、package.json）；
     # 宿主 MCP 注册位不由本脚本自动改写（各宿主配置回写行为不一），落盘后由用户对齐注册并重启宿主。
     [Parameter()]
     [string] $McpTargetDir = ''
@@ -115,6 +116,161 @@ function Copy-WhitelistedSkill {
     }
 }
 
+function Assert-SpecStampSync {
+    # spec@ 版本戳对账（安装面新鲜度）：仅对含 GENERATED from spec@<hash> 头的文件执行；
+    # 源与宿主已装副本哈希不等 → stale 告警（列文件＋两哈希）并计入失败计数；
+    # 宿主副本不存在（首次安装）→ 跳过对账不告警。返回 stale 计数。
+    param(
+        [Parameter(Mandatory)][string] $Source,
+        [Parameter(Mandatory)][string] $Installed,
+        [Parameter(Mandatory)][string] $Label
+    )
+    if (-not (Test-Path -LiteralPath $Installed -PathType Leaf)) { return 0 }
+    $srcText = Get-Content -LiteralPath $Source -Raw
+    if ($srcText -notmatch 'GENERATED from spec@([0-9a-fA-F]+)') { return 0 }
+    $srcStamp = $Matches[1]
+    $dstText = Get-Content -LiteralPath $Installed -Raw
+    $dstStamp = if ($dstText -match 'GENERATED from spec@([0-9a-fA-F]+)') { $Matches[1] } else { '(missing)' }
+    if ($dstStamp -ne $srcStamp) {
+        Write-Warning ("SPEC-STALE: {0} 源 spec@{1} vs 宿主 spec@{2}（版本不一致，重装或重生成后重装）" -f $Label, $srcStamp, $dstStamp)
+        return 1
+    }
+    return 0
+}
+
+function Remove-JsoncComments {
+    # JSONC 注释剥除（逐字符等长替换，换行保留）：串外 // 行注释与 /* */ 块注释替换为空格；
+    #   字符串字面量内的 // 与 /* 不剥——注释中的 allow 不得计入放行残留，等长替换保住行号对齐。
+    param(
+        [Parameter(Mandatory)][string] $Text
+    )
+    $sb = [System.Text.StringBuilder]::new($Text.Length)
+    $i = 0
+    $len = $Text.Length
+    $inString = $false
+    while ($i -lt $len) {
+        $c = $Text[$i]
+        if ($inString) {
+            if ($c -eq '\' -and $i + 1 -lt $len) { [void]$sb.Append($c); [void]$sb.Append($Text[$i + 1]); $i += 2; continue }
+            if ($c -eq '"') { $inString = $false }
+            [void]$sb.Append($c)
+            $i++
+            continue
+        }
+        if ($c -eq '"') { $inString = $true; [void]$sb.Append($c); $i++; continue }
+        if ($c -eq '/' -and $i + 1 -lt $len -and $Text[$i + 1] -eq '/') {
+            while ($i -lt $len -and $Text[$i] -ne "`n") { [void]$sb.Append(' '); $i++ }
+            continue
+        }
+        if ($c -eq '/' -and $i + 1 -lt $len -and $Text[$i + 1] -eq '*') {
+            [void]$sb.Append('  ')
+            $i += 2
+            while ($i -lt $len) {
+                if ($Text[$i] -eq '*' -and $i + 1 -lt $len -and $Text[$i + 1] -eq '/') { [void]$sb.Append('  '); $i += 2; break }
+                if ($Text[$i] -eq "`n") { [void]$sb.Append("`n") } else { [void]$sb.Append(' ') }
+                $i++
+            }
+            continue
+        }
+        [void]$sb.Append($c)
+        $i++
+    }
+    return $sb.ToString()
+}
+
+function Get-BalancedJsonObject {
+    # 从 '{'（StartIndex 位）起取平衡花括号闭合体（字符串感知：串内 { } 不计入深度）；
+    #   未闭合返回 $null。对象边界由结构决定——固定长度文本窗口会越过对象闭合，
+    #   把相邻字段的放行值误计入（E-fix 前的 {0,200} 窗口缺陷）。
+    param(
+        [Parameter(Mandatory)][string] $Text,
+        [Parameter(Mandatory)][int] $StartIndex
+    )
+    $depth = 0
+    $i = $StartIndex
+    $len = $Text.Length
+    $inString = $false
+    while ($i -lt $len) {
+        $c = $Text[$i]
+        if ($inString) {
+            if ($c -eq '\' -and $i + 1 -lt $len) { $i += 2; continue }
+            if ($c -eq '"') { $inString = $false }
+            $i++
+            continue
+        }
+        if ($c -eq '"') { $inString = $true; $i++; continue }
+        if ($c -eq '{') { $depth++; $i++; continue }
+        if ($c -eq '}') {
+            $depth--
+            $i++
+            if ($depth -eq 0) { return $Text.Substring($StartIndex, $i - $StartIndex) }
+            continue
+        }
+        $i++
+    }
+    return $null
+}
+
+function Get-JsoncPermissionResidualHits {
+    # 结构化 jsonc 放行残留检测：先剥注释（注释中的 allow 不计入），再按对象结构取
+    #   edit/write/bash 的值——标量放行值（"allow"/"yes"/"true"/true）直判；对象值经平衡花括号
+    #   闭合体提取后仅在对象内部扫描键值放行（递归覆盖嵌套对象；键名恰为 allow 等而值为拒绝
+    #   语义的不计，值驱动）。返回 @{ Index; Value; Tool } 列表（Index 为剥注释后文本内的偏移；
+    #   注释剥除等长保换行，Index 直接对齐原文行号；Tool=命中的 edit|write|bash 键名，供 M8
+    #   状态感知判据归因）。大小写敏感（与既有检测口径一致）。
+    param(
+        [Parameter(Mandatory)][string] $Text
+    )
+    $clean = Remove-JsoncComments -Text $Text
+    $hits = @()
+    foreach ($km in [regex]::Matches($clean, '"(edit|write|bash)"\s*:')) {
+        $hitText = $null
+        $vStart = $km.Index + $km.Length
+        while ($vStart -lt $clean.Length -and [char]::IsWhiteSpace($clean[$vStart])) { $vStart++ }
+        if ($vStart -ge $clean.Length) { continue }
+        $vChar = $clean[$vStart]
+        if ($vChar -eq '"') {
+            $sv = [regex]::Match($clean.Substring($vStart), '^"([^"\\]|\\.)*"')
+            # 令牌即完整字符串字面量（match 止于首个未转义闭引号）：直接对整令牌做精确值判定，
+            #   不经捕获组——(group)* 循环只保留最后一次迭代的捕获（"allow" 会捕成 "w"，漏报标量放行）。
+            if ($sv.Success -and $sv.Value -cmatch '^"(?:allow|yes|true)"$') { $hitText = $sv.Value }
+        }
+        elseif ($vChar -eq 't' -and ($clean.Substring($vStart) -cmatch '^true(?![A-Za-z0-9_])')) { $hitText = 'true' }
+        elseif ($vChar -eq '{') {
+            $objText = Get-BalancedJsonObject -Text $clean -StartIndex $vStart
+            if ($null -ne $objText) {
+                $innerHits = [regex]::Matches($objText, '"(?:[^"\\]|\\.)*"\s*:\s*(?:"(?:allow|yes|true)"|true(?![A-Za-z0-9_]))')
+                if ($innerHits.Count -gt 0) { $hitText = (($innerHits | ForEach-Object { $_.Value.Trim() }) -join ' ') }
+            }
+        }
+        if ($hitText) { $hits += @{ Index = $km.Index; Value = $hitText; Tool = $km.Groups[1].Value } }
+    }
+    return $hits
+}
+
+function Get-AgentToolGrantState {
+    # M8/M1 状态感知判据（语义单源＝kilocode/permission-template.md §二 公理 M1/M2/M7/M8 实测定案）：
+    #   读随装 agent frontmatter，判 jsonc 层某原生工具 allow 的活性（分层语义各归其公理）。
+    #   'neutralized'：frontmatter 已声明该工具且非标量 allow——
+    #     edit/write map → M2 整工具裁剪（工具级惯性）；标量 deny/ask → M1 优先级
+    #     （agent MD > jsonc 内联）覆盖运行值（键级惯性）；bash map → 工具保留（M7 恰为
+    #     保留形态），jsonc bash allow 由 M1 同域键级覆盖。三态下 jsonc allow 均为惯性漂移
+    #     （不拦安装，仅告警建议清理）。
+    #   'live'：frontmatter 未声明该工具（jsonc 层为决定层，M1/M8），或仅标量 allow
+    #     （frontmatter 已放行、jsonc 条目属冗余活授权）——后者分类保守（语义上非新增
+    #     通道），统一计 fail-loud。
+    param(
+        [Parameter(Mandatory)][string] $FrontmatterText,
+        [Parameter(Mandatory)][ValidateSet('edit', 'write', 'bash')][string] $Tool
+    )
+    $km = [regex]::Match($FrontmatterText, ('(?m)^\s*' + $Tool + '\s*:\s*(.*)$'))
+    if (-not $km.Success) { return 'live' }
+    $inline = $km.Groups[1].Value.Trim()
+    if ($inline -eq '') { return 'neutralized' }   # map/嵌套形态（M2：MD 中 edit map 一律裁剪；M7：bash map 接管运行期）
+    if ($inline -cmatch '^"allow"$' -or $inline -cmatch '^allow$') { return 'live' }  # 标量 allow：jsonc allow 为冗余活授权
+    return 'neutralized'                           # 标量 deny/ask：M1 优先级覆盖，jsonc allow 惯性
+}
+
 try {
     $scriptRoot = Get-FullPath -Path $PSScriptRoot
     $residualFailures = 0
@@ -164,6 +320,7 @@ try {
     $expectedSkills = @(
         'baseline-redlist',
         'branch-surgery',
+        'coderabbit-cli',
         'command-delivery',
         'git-commit-msg',
         'lean-readme',
@@ -222,7 +379,7 @@ try {
         foreach ($agentFile in @(Get-ChildItem -LiteralPath $operation.SourceAgents -File -Force)) {
             Copy-FileChecked -Source $agentFile.FullName -Destination (Join-Path $targetAgents $agentFile.Name)
         }
-        # 每平台技能面 = 本平台 runtime pack（4）+ 通用技能（11 或 10）+ ZCode 专属 zcode-plan-first（仅 ZCode）。
+        # 每平台技能面 = 本平台 runtime pack（4）+ 通用技能（12 或 11）+ ZCode 专属 zcode-plan-first（仅 ZCode）。
         $genericSkills = @($expectedSkills | Where-Object { $_ -ne 'zcode-plan-first' })
         $skillSet = @($operation.RuntimePacks) + $genericSkills
         if ($operation.IncludeZcodePlanFirst) { $skillSet += 'zcode-plan-first' }
@@ -262,6 +419,15 @@ try {
             if ($srcHash -ne $dstHash) { throw "Copied skill content differs from source: $name" }
         }
 
+        # spec@ 对账：AGENTS.md、agents 目录文件与 runtime pack SKILL.md（含戳文件才入对账域）。
+        $residualFailures += (Assert-SpecStampSync -Source $operation.SourceAgentsFile -Installed $targetAgentsFile -Label ($operation.Name + ':AGENTS.md'))
+        foreach ($item in @(Get-ChildItem -LiteralPath $operation.SourceAgents -File -Force)) {
+            $residualFailures += (Assert-SpecStampSync -Source $item.FullName -Installed (Join-Path $targetAgents $item.Name) -Label ($operation.Name + ':agents/' + $item.Name))
+        }
+        foreach ($pack in $operation.RuntimePacks) {
+            $residualFailures += (Assert-SpecStampSync -Source (Join-Path $sources.Skills (Join-Path $pack 'SKILL.md')) -Installed (Join-Path $targetSkills (Join-Path $pack 'SKILL.md')) -Label ($operation.Name + ':' + $pack))
+        }
+
         # 精确集合断言（契约 B，分诊版）：目标 skills\ 出现预期集之外目录时分两路——
         # ① 本 toolkit 家族残留（他平台 runtime pack、清单内但非本平台的通用技能名，如 zcode-plan-first
         #    落在 Kilo/CodeBuddy 目标）计失败：这些是本分装器的产物，残留即错装，须人工确认后删除；
@@ -286,11 +452,12 @@ try {
         Write-Output ("{0}: copied AGENTS.md, agents, and {1} skills to {2}" -f $operation.Name, $skillSet.Count, $operation.TargetRoot)
         Write-Output ("{0}: skills = {1}" -f $operation.Name, ($skillSet -join ', '))
     }
-    # MCP 运行时面：plan-governor.js＋ledger-scan-core.cjs 同目录双文件（运行时硬加载同目录 core）。
+    # MCP 运行时面：7 件运行时复制集（plan-governor.js 常驻权限核心＋ledger-scan-core.cjs 运行时硬加载同目录
+    #   core＋plan-governor-ast.cjs 重型 AST 模块懒加载须同目录；webui.js/webui-state.js/webui-client.html/package.json 为 WebUI 与包清单交付面）。
     # 仅在显式传入 -McpTargetDir 时部署；未传入时打印同步提示（注册位不由本脚本自动改写）。
     if ($McpTargetDir) {
         $mcpDir = Get-FullPath -Path $McpTargetDir
-        foreach ($mcpFile in @('plan-governor.js', 'ledger-scan-core.cjs')) {
+        foreach ($mcpFile in @('plan-governor.js', 'plan-governor-ast.cjs', 'ledger-scan-core.cjs', 'webui.js', 'webui-state.js', 'webui-client.html', 'package.json')) {
             $srcFile = Join-Path $repoRoot (Join-Path 'mcp' $mcpFile)
             Assert-SourcePath -Path $srcFile -Kind File
             Copy-FileChecked -Source $srcFile -Destination (Join-Path $mcpDir $mcpFile)
@@ -298,10 +465,74 @@ try {
             $dstHash = (Get-FileHash -LiteralPath (Join-Path $mcpDir $mcpFile) -Algorithm SHA256).Hash
             if ($srcHash -ne $dstHash) { throw "Copied MCP runtime content differs from source: $mcpFile" }
         }
-        Write-Output ("MCP runtime: copied plan-governor.js + ledger-scan-core.cjs to {0}" -f $mcpDir)
+        Write-Output ("MCP runtime: copied 7 runtime files (plan-governor.js, plan-governor-ast.cjs, ledger-scan-core.cjs, webui.js, webui-state.js, webui-client.html, package.json) to {0}" -f $mcpDir)
     }
     else {
-        Write-Output "MCP runtime: 未传入 -McpTargetDir，跳过 mcp/plan-governor.js＋mcp/ledger-scan-core.cjs 部署；宿主 MCP 注册位请人工保持与仓库版本同步。"
+        Write-Output "MCP runtime: 未传入 -McpTargetDir，跳过 mcp 运行时 7 件部署；宿主 MCP 注册位请人工保持与仓库版本同步。"
+    }
+
+    # jsonc 残留检测（执法域边界版；命中计失败退出，不静默 exit 0——契约 B 收窄后语义不变）。
+    #   执法域=会话级：治理经「我方 AGENTS.md 注入＋plan-governor MCP 注册＋我方 agent」在我方
+    #   工作流内生效；我方 agent 的执法由其 manifest 权限块（自带 bash deny 等）自承载，宿主
+    #   全局放行不漏入。故以下均不在我方执法域、扫描即越界审查，一律剔除：
+    #   ① opencode.json/opencode.jsonc——OpenCode 系全部套壳产品共用的用户级配置（跨产品波及
+    #     面），其中与我方工作流无关的客户端权限姿态不由本脚本裁决；
+    #   ② kilo.jsonc 全局 permission 节与第三方 agent 块——用户自有安全姿态。
+    #   fail-loud 面（M8 状态感知）＝我方安装 agent（kilocode/agents 基名集）在 kilo.jsonc 的
+    #   注册 permission 块内出现原生 edit/write/bash 放行，且随装 frontmatter 未接管该工具
+    #   （未声明＝jsonc 层为决定层；标量 allow＝frontmatter 已放行、jsonc 条目冗余）——
+    #   两支统一保守计失败（公理 M1/M8）。
+    #   随装 frontmatter 已声明该工具（标量 deny/ask 或 map 形态）⇒ allow 判惯性漂移
+    #   （JSONC-RESIDUAL(inert) 警告，不计失败、不拦安装——如旧流程遗留的 .kilo/plans/*.md
+    #   原生写 allow 在现役 frontmatter edit deny 下即为惯性）。语义单源＝
+    #   kilocode/permission-template.md §二 公理 M1/M2/M7/M8。
+    #   agent 未注册/缺 permission 块 → 跳过（注册面完整性属另一契约，不在本检测域）；
+    #   配置文件不存在 → 跳过。检测子面仍为结构化语义：注释剥除＋平衡花括号闭合体＋值驱动。
+    $kiloCfgCandidates = @(
+        (Join-Path $targets.KiloRoot 'kilo.jsonc'),
+        (Join-Path $targetRoot 'kilo.jsonc')
+    )
+    $ownKiloAgentIds = @(Get-ChildItem -LiteralPath $sources.KiloAgents -File -Force |
+        ForEach-Object { [System.IO.Path]::GetFileNameWithoutExtension($_.Name) })
+    foreach ($cfg in $kiloCfgCandidates) {
+        if (-not (Test-Path -LiteralPath $cfg -PathType Leaf)) { continue }
+        $cfgRaw = Get-Content -LiteralPath $cfg -Raw
+        $cfgClean = Remove-JsoncComments -Text $cfgRaw
+        foreach ($agentId in $ownKiloAgentIds) {
+            # M8 状态感知判据源＝随装 frontmatter（我方交付物 kilocode/agents/<id>.md，装前即读仓内源）。
+            $agentFmText = $null
+            $agentMdPath = Join-Path $sources.KiloAgents ($agentId + '.md')
+            if (Test-Path -LiteralPath $agentMdPath -PathType Leaf) {
+                $agentMdRaw = Get-Content -LiteralPath $agentMdPath -Raw
+                $fmm = [regex]::Match($agentMdRaw, '(?s)^---\r?\n(.*?)\r?\n---')
+                if ($fmm.Success) { $agentFmText = $fmm.Groups[1].Value }
+            }
+            foreach ($am in [regex]::Matches($cfgClean, ('"' + [regex]::Escape($agentId) + '"\s*:\s*\{'))) {
+                $agentObjStart = $am.Index + $am.Length - 1
+                $agentObj = Get-BalancedJsonObject -Text $cfgClean -StartIndex $agentObjStart
+                if ($null -eq $agentObj) { continue }
+                $pm = [regex]::Match($agentObj, '"permission"\s*:\s*\{')
+                if (-not $pm.Success) { continue }
+                $permObjStart = $agentObjStart + $pm.Index
+                $permObj = Get-BalancedJsonObject -Text $cfgClean -StartIndex $permObjStart
+                if ($null -eq $permObj) { continue }
+                foreach ($hit in (Get-JsoncPermissionResidualHits -Text $permObj)) {
+                    $absIdx = $permObjStart + $hit.Index
+                    $lineNo = 1 + ([regex]::Matches($cfgRaw.Substring(0, $absIdx), "`n")).Count
+                    $grantState = 'live'
+                    if ($null -ne $agentFmText) {
+                        $grantState = Get-AgentToolGrantState -FrontmatterText $agentFmText -Tool $hit.Tool
+                    }
+                    if ($grantState -eq 'neutralized') {
+                        Write-Warning ("JSONC-RESIDUAL(inert): {0}:{1} 我方 agent '{2}' 注册块内 {3} 放行判惯性漂移（随装 frontmatter 已声明该工具——M8 裁剪注入/M1 优先级覆盖；不拦安装，建议清理对齐受控写）：{4}" -f $cfg, $lineNo, $agentId, $hit.Tool, ($hit.Value -replace '\s+', ' '))
+                    }
+                    else {
+                        $residualFailures += 1
+                        Write-Warning ("JSONC-RESIDUAL: {0}:{1} 我方 agent '{2}' 注册块内 {3} 注入级活授权（随装 frontmatter 未接管该工具——未声明＝jsonc 层为决定层；标量 allow＝frontmatter 已放行、jsonc 条目冗余，统一保守计失败；fail-loud）：{4}" -f $cfg, $lineNo, $agentId, $hit.Tool, ($hit.Value -replace '\s+', ' '))
+                    }
+                }
+            }
+        }
     }
 
     if ($residualFailures -gt 0) {
