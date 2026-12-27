@@ -4,7 +4,7 @@ import path from 'node:path';
 import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { scanFences } from './invariants.mjs';
+import { scanFences, riskVisibleLines, riskBodyUnparsable } from './invariants.mjs';
 import { loadGovernanceSchema as baseLoadGovernanceSchema } from './governance-schema.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -21,13 +21,20 @@ function stableValue(value) {
 }
 export function stableStringify(value) { return JSON.stringify(stableValue(value)); }
 export function formatTraceLine(value, schema = loadGovernanceSchema()) { return schema.executionTrace.linePrefix + stableStringify(value); }
-function fencedLines(text) {
-  const lines = String(text || '').split(/\r?\n/);
+// 可见行集（单源）＝core riskVisibleLines：围栏行→空行、HTML 注释 span→等长空白。
+//   候选行/义务标记取可见行，注释与围栏内文本不产生 EXECUTION_TRACE= 候选；
+//   set 仍由注释盲 scanFences 提供（未闭合围栏闸刻意更严，不放宽）。
+//   载荷回调：以行首前缀为载荷界标的行（围栏/注释外）按字面量逐字保留——JSON 字符串内
+//   的 <!-- 不得开注释污染后续行；缩进回执行（trimStart 起始）同样字面量但不入候选。
+//   JSON 解析一律用 rawLines 原始行（掩蔽串禁作 JSON 输入）。
+function fencedLines(text, schema) {
+  const prefix = schema.executionTrace.linePrefix;
+  const lines = riskVisibleLines(text, (line, rows, state) => !state.fence && !state.inComment && line.trimStart().startsWith(prefix));
   const { pairs, unclosed } = scanFences(String(text || ''));
   const set = new Set();
   for (const pair of pairs) for (let n = pair.openLine; n <= pair.closeLine; n += 1) set.add(n);
   for (const open of unclosed) for (let n = open; n <= lines.length; n += 1) set.add(n);
-  return { lines, set };
+  return { lines, set, rawLines: String(text || '').split(/\r?\n/) };
 }
 export function loadGovernanceSchema() { return baseLoadGovernanceSchema(); }
 export function loadExecutionTraceSchema(schema = loadGovernanceSchema()) { return schema.executionTrace; }
@@ -68,13 +75,28 @@ export function validateTrace(value, schema = loadGovernanceSchema(), root = ROO
   return errors;
 }
 export function parseTraceLines(text, schema = loadGovernanceSchema(), root = ROOT) {
-  const { lines, set } = fencedLines(text);
+  // A2 不可解析通道：正文含跨行跨度退化标记 → 拒收全部候选并记错误（fail-closed）。
+  if (riskBodyUnparsable(String(text || ''))) {
+    return { entries: [], errors: [{ line: 1, msg: 'body-unparsable: 正文不可解析，fail-closed 拒收' }], masked: [] };
+  }
   const prefix = schema.executionTrace.linePrefix;
+  const { lines, set, rawLines } = fencedLines(text, schema);
   const entries = [];
   const errors = [];
+  // D4 同构：围栏/注释掩蔽的 EXECUTION_TRACE= 前缀行留痕（masked），不影响 entries/errors。
+  const masked = [];
   lines.forEach((line, index) => {
-    if (set.has(index + 1) || !line.startsWith(prefix)) return;
-    const raw = line.slice(prefix.length).trim();
+    const rawLine = rawLines[index];
+    if (set.has(index + 1)) {
+      if (rawLine.trimStart().startsWith(prefix)) masked.push({ line: index + 1, reason: 'fence' });
+      return;
+    }
+    if (!line.startsWith(prefix)) {
+      if (rawLine.trimStart().startsWith(prefix)) masked.push({ line: index + 1, reason: 'comment' });
+      return;
+    }
+    // JSON 解析用原始行（行尾注释按 JSON 解析错误记账，不剥注释、不入 entries）。
+    const raw = rawLines[index].slice(prefix.length).trim();
     let value;
     try { value = JSON.parse(raw); } catch (error) { errors.push({ line: index + 1, msg: 'JSON 解析失败: ' + error.message }); return; }
     const validationErrors = validateTrace(value, schema, root);
@@ -85,7 +107,7 @@ export function parseTraceLines(text, schema = loadGovernanceSchema(), root = RO
     // （否则可被 latest 选中满足报告闸）；errors 记账形状与数量与改动前一致。
     if (validationErrors.length === 0 && canonical) entries.push({ line: index + 1, raw, value });
   });
-  return { entries, errors };
+  return { entries, errors, masked };
 }
 function gitText(root, args, extraEnv = null) {
   const env = { ...process.env };
@@ -216,7 +238,7 @@ function subset(expected, observed) {
 export function requirementsFor(schema, artifacts) {
   const required = new Set();
   for (const artifact of artifacts) {
-    const { lines, set } = fencedLines(artifact.text);
+    const { lines, set } = fencedLines(artifact.text, schema);
     lines.forEach((line, index) => {
       if (set.has(index + 1)) return;
       const match = line.match(/^EXECUTION_TRACE_REQUIRED=([^/]+)\/(.+)$/);
@@ -231,7 +253,7 @@ export function unknownTraceTriggers(schema, artifacts) {
   const known = new Set(schema.executionTrace.requiredOps.map((item) => item.clause + '/' + item.op));
   const declared = new Set();
   for (const artifact of artifacts) {
-    const { lines, set } = fencedLines(artifact.text);
+    const { lines, set } = fencedLines(artifact.text, schema);
     lines.forEach((line, index) => {
       if (set.has(index + 1)) return;
       const match = line.match(/^EXECUTION_TRACE_REQUIRED=([^/]+)\/(.+)$/);
@@ -407,7 +429,7 @@ export function checkExecutionTraceGate(reportText, violations, schema = loadGov
   if (!reportText) return;
   const parsed = parseTraceLines(reportText, schema, root);
   parsed.errors.forEach((error) => violations.push({ msg: 'EXECUTION_TRACE 第 ' + error.line + ' 行非法: ' + error.msg }));
-  const { lines, set } = fencedLines(reportText);
+  const { lines, set } = fencedLines(reportText, schema);
   const outside = lines.filter((line, index) => !set.has(index + 1));
   const blocked = outside.some((line) => /^FIXTURE_RERUN=BLOCKED_READONLY[ \t]*$/.test(line));
   const go = outside.some((line) => /^VERDICT:[ \t]*GO[ \t]*$/.test(line));
@@ -421,7 +443,7 @@ export function checkExecutionTraceGate(reportText, violations, schema = loadGov
 // 触发进入 reconcile 对账；requirements 为空却携上述声明即拒放（调用方 attack-ledger 记账）。
 export function hasFixtureTrigger(reportText, schema = loadGovernanceSchema(), root = ROOT) {
   if (!reportText) return false;
-  const { lines, set } = fencedLines(reportText);
+  const { lines, set } = fencedLines(reportText, schema);
   const outside = lines.filter((line, index) => !set.has(index + 1));
   if (outside.some((line) => /^FIXTURE_RERUN=BLOCKED_READONLY[ \t]*$/.test(line))) return true;
   return parseTraceLines(reportText, schema, root).entries.some((entry) => entry.value.clause === 'pr-reviewer.fixture-rerun' && entry.value.op === 'fixture-rerun');

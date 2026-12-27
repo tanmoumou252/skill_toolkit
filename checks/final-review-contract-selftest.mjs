@@ -404,10 +404,37 @@ check('local-report-never-final', () => {
   assert.equal(r.status, 'LOCAL_ONLY');
 });
 
+check('local-marker-with-final-verdict-fails-closed', () => {
+  const mixed = REPORT.replace('VERDICT: GO', 'LOCAL_GO\nVERDICT: GO');
+  const r = verifyFinalReview({ planText: PLAN, reportText: mixed, evidenceText: EVIDENCE });
+  assert.notEqual(r.status, 'FINAL_OK', JSON.stringify(r));
+  assert.ok(['FINAL_UNVERIFIED', 'LOCAL_ONLY'].includes(r.status), JSON.stringify(r));
+  assert.ok(r.reasons.some((s) => s.includes('LOCAL_MARKER_MIXED_FINAL')) || r.reasons.some((s) => s.includes('LOCAL_KEYWORD')), JSON.stringify(r.reasons));
+});
+
 check('required-report-sections-not-downgraded-local', () => {
   const realistic = REPORT + '\n\n## 语义正确性五问对抗义务\n\n1. 契约清单：先枚举本次改动对用户/调用方的隐含承诺（持久化/存在性/时序）。\n\n## 真相源、读纯度与活性四问\n\n读纯度与多真相源检查完成。';
   const r = verifyFinalReview({ planText: PLAN, reportText: realistic, evidenceText: EVIDENCE });
   assert.equal(r.status, 'FINAL_OK', JSON.stringify(r.reasons));
+});
+
+check('html-comment-forged-role-not-counted', () => {
+  // HTML 注释渲染不可见、plan 侧 riskLexPlan 已掩蔽；final-review-contract 须同源掩蔽。
+  // 否则报告内注释伪造的 REPORT_ROLE=final 被收集为正式声明，绕过 LOCAL 降级并通过
+  // 角色对账（fail-open）。修复后：注释内声明不可见 → REPORT_ROLE_MISMATCH（非 FINAL_OK）。
+  const forged = REPORT.replace('REPORT_ROLE=final', '<!--\nREPORT_ROLE=final\n-->');
+  const r = verifyFinalReview({ planText: PLAN, reportText: forged, evidenceText: EVIDENCE });
+  assert.notEqual(r.status, 'FINAL_OK', JSON.stringify(r));
+});
+
+check('html-commented-contract-block-not-parsed', () => {
+  // 契约块整体被 <!-- --> 注释：plan 侧掩蔽（不可见），final-review-contract 同样不得解析。
+  // 修复前 collectBlock 可见注释内 BEGIN/END → 注释掉的契约照常被采信（FINAL_OK＝fail-open，红）；
+  // 修复后注释掩蔽 → CONTRACT_PARSE 拒收。
+  const commentedPlan = '<!--\n' + PLAN + '\n-->\n';
+  const r = verifyFinalReview({ planText: commentedPlan, reportText: makeReport(commentedPlan), evidenceText: EVIDENCE });
+  assert.notEqual(r.status, 'FINAL_OK', JSON.stringify(r));
+  assert.ok((r.reasons || []).some((s) => String(s).startsWith('CONTRACT_PARSE:')), JSON.stringify(r.reasons));
 });
 
 // —— STEP 字段独立 token：evidence 值不得冒充 test_exit；重复键 fail-closed ——
@@ -565,20 +592,35 @@ check('fenced-pseudo-verdict-not-counted', () => {
 });
 
 check('backtick-info-string-not-a-fence', () => {
-  // 配套修正（Fact Supremacy，理由与 Receipt 见证据日志追记 F）：首行 info 含反引号不开启
-  //   围栏（scanFences CommonMark 语义），但原第三行 ``` 在栈空时开启新围栏且从不闭合——
-  //   未闭合围栏闸（触发域明文：NO_GO_PRESERVED 等早退通道同被前置覆盖）必然接管本形态。
-  //   补配对闭围栏行使报告围栏闭合：开围栏仍为第三行（首行不开的判别力保留——若首行误开则
-  //   第三行闭合首行、NO-GO 被掩蔽，断言同样击穿），断言判据 NO_GO_PRESERVED 逐字不变。
+  // 首行 info 含反引号不开启围栏（scanFences CommonMark 语义）；在默认拒收语义下，
+  //   正文态无法在同段落闭合的孤立反引号判 UNPARSEABLE → FINAL_UNVERIFIED（前置 fail-closed，
+  //   早于 NO_GO_PRESERVED 等早退通道）。仍是比 NO-GO 更严的拒收，不放行任何判定。
   const info = REPORT.replace('VERDICT: GO', '```not`a`fence\nVERDICT: NO-GO\n```\nVERDICT: GO\n```');
   const r = verifyFinalReview({ planText: PLAN, reportText: info, evidenceText: EVIDENCE });
-  assert.equal(r.status, 'NO_GO_PRESERVED');
+  assert.equal(r.status, 'FINAL_UNVERIFIED');
+  assert.ok(r.reasons.includes('REPORT_BODY_UNPARSABLE'), JSON.stringify(r.reasons));
 });
 
 check('step-execution-parser-reads-done-rows', () => {
   const p = parseStepExecution(EVIDENCE);
   assert.deepEqual(p.steps.map((s) => s.id), ['step-1', 'step-2']);
   assert.equal(p.steps.every((s) => s.status === 'done' && s.testExit === '0'), true);
+  assert.deepEqual(p.unparsedStepIds, [], '标准 evidence 块外无 STEP_ID 行');
+});
+
+// D4 同构：STEP_ID 行落在 STEP_EXECUTION 块外（块前/块后/无块）不得静默丢弃——
+//   行号记入 unparsedStepIds，verifyFinalReview 以 STEP_OUT_OF_BLOCK 拒收。
+check('step-id-out-of-block-recorded-not-silently-dropped', () => {
+  const after = EVIDENCE + '\nSTEP_ID=rogue status=done evidence=rogue test_exit=0\n';
+  const p = parseStepExecution(after);
+  assert.deepEqual(p.steps.map((s) => s.id), ['step-1', 'step-2'], '块内步骤不受块外行污染');
+  assert.ok(p.unparsedStepIds.length > 0, '块后 STEP_ID 行须留痕: ' + JSON.stringify(p.unparsedStepIds));
+  const r = verifyFinalReview({ planText: PLAN, reportText: REPORT, evidenceText: after });
+  assert.ok(r.reasons.some((x) => x.startsWith('STEP_OUT_OF_BLOCK:')), '块外 STEP_ID 须拒收: ' + JSON.stringify(r.reasons));
+  const noBlock = 'STEP_ID=orphan status=done evidence=x test_exit=0\n';
+  const p2 = parseStepExecution(noBlock);
+  assert.deepEqual(p2.steps, []);
+  assert.deepEqual(p2.unparsedStepIds, [1], '无块时全部 STEP_ID 行留痕');
 });
 
 // —— evidence 整值引号＋未引号空白值显式拒绝 ——
@@ -689,6 +731,20 @@ check('replacement-gate-required-pass-missing-blocks-final', () => {
   assert.ok(r.reasons.some((s) => s.includes('REPLACEMENT_PASS_MISSING')));
 });
 
+check('replacement-gate-implied-by-quoted-na-code-row', () => {
+  // PLAN 自带完整契约、不显式设 REPLACEMENT_REQUIRED：裸 N/A 占位符不激活替换门；
+  // 反引号 `n/a` 计代码 → hasCode 激活替换门 → 缺 SCAN/PASS 须报缺失（既有精确错误仍保留）。
+  const filesSection = (row) => '\n## Files\n| 动作 | 文件 |\n|---|---|\n' + row + '\n';
+  const barePlan = PLAN + filesSection('| Test | N/A |');
+  const bare = verifyFinalReview({ planText: barePlan, reportText: makeReport(barePlan), evidenceText: EVIDENCE });
+  assert.ok(!bare.reasons.some((s) => s.includes('REPLACEMENT_SCAN_MISSING')), JSON.stringify(bare.reasons));
+  assert.ok(!bare.reasons.some((s) => s.includes('REPLACEMENT_PASS_MISSING')), JSON.stringify(bare.reasons));
+  const quotedPlan = PLAN + filesSection('| Test | `n/a` |');
+  const quoted = verifyFinalReview({ planText: quotedPlan, reportText: makeReport(quotedPlan), evidenceText: EVIDENCE });
+  assert.ok(quoted.reasons.some((s) => s.includes('REPLACEMENT_SCAN_MISSING')), JSON.stringify(quoted.reasons));
+  assert.ok(quoted.reasons.some((s) => s.includes('REPLACEMENT_PASS_MISSING')), JSON.stringify(quoted.reasons));
+});
+
 check('replacement-gate-required-pass-partial-blocks-final', () => {
   const reqPlan = PLAN.replace('STEP_EXECUTION_REQUIRED=true', 'STEP_EXECUTION_REQUIRED=true\nREPLACEMENT_REQUIRED=true');
   const reqReport = REPORT + '\nREPLACEMENT_SCAN=0\nREPLACEMENT_PASS=partial:s1';
@@ -713,7 +769,7 @@ check('replacement-gate-required-all-clean-final-ok', () => {
 });
 
 check('replacement-gate-derived-from-code-files-activates', () => {
-  const codePlan = PLAN + '\n## Files（Create / Modify / Test）\n**Create**\n| 文件 | 用途 | 类型 |\n|---|---|---|\n| `checks/x.mjs` | 工具 | 代码 |';
+  const codePlan = PLAN + '\n## Files\n| 动作 | 文件 |\n|---|---|\n| Create | `checks/x.mjs` |';
   const r = verifyFinalReview({ planText: codePlan, reportText: REPORT, evidenceText: EVIDENCE });
   assert.equal(r.status, 'FINAL_UNVERIFIED');
   assert.ok(r.reasons.some((s) => s.includes('REPLACEMENT_SCAN_MISSING')));
@@ -725,8 +781,8 @@ check('replacement-gate-recompute-positive-control', () => {
   fs.writeFileSync(path.join(dir, 'checks/a.mjs'), 'A\n', 'utf8');
   fs.writeFileSync(path.join(dir, 'checks/b.mjs'), 'B\n', 'utf8');
   const replPlan = PLAN.replace('FINAL_REVIEW_CONTRACT_END', 'REPLACEMENT_REQUIRED=true\nFINAL_REVIEW_CONTRACT_END')
-    + '\n## Files（Create / Modify / Test）\n**Create**\n| 文件 | 用途 | 类型 |\n|---|---|---|\n| `checks/a.mjs` | a | 代码 |\n| `checks/b.mjs` | b | 代码 |'
-    + '\n```js\nA\n```\n\n```js\nB\n```'
+    + '\n## Files\n| 动作 | 文件 |\n|---|---|\n| Create | `checks/a.mjs` |\n| Create | `checks/b.mjs` |'
+    + '\n## 冻结块\n```js\nA\n```\n\n```js\nB\n```'
     + '\nREPL[step-1]_BEGIN target=checks/a.mjs mode=create\nA\nREPL[step-1]_END'
     + '\nREPL[step-2]_BEGIN target=checks/b.mjs mode=create\nB\nREPL[step-2]_END';
   const rep = makeReport(replPlan, ['REPLACEMENT_SCAN=0', 'REPLACEMENT_PASS=done', 'FIXTURE_FIDELITY=done', 'FINAL_GATE_ALL_ZERO=true']);
@@ -740,8 +796,8 @@ check('replacement-gate-recompute-actual-not-done', () => {
   fs.writeFileSync(path.join(dir, 'checks/a.mjs'), 'DIFFERENT\n', 'utf8');
   fs.writeFileSync(path.join(dir, 'checks/b.mjs'), 'B\n', 'utf8');
   const replPlan = PLAN.replace('FINAL_REVIEW_CONTRACT_END', 'REPLACEMENT_REQUIRED=true\nFINAL_REVIEW_CONTRACT_END')
-    + '\n## Files（Create / Modify / Test）\n**Create**\n| 文件 | 用途 | 类型 |\n|---|---|---|\n| `checks/a.mjs` | a | 代码 |\n| `checks/b.mjs` | b | 代码 |'
-    + '\n```js\nA\n```\n\n```js\nB\n```'
+    + '\n## Files\n| 动作 | 文件 |\n|---|---|\n| Create | `checks/a.mjs` |\n| Create | `checks/b.mjs` |'
+    + '\n## 冻结块\n```js\nA\n```\n\n```js\nB\n```'
     + '\nREPL[step-1]_BEGIN target=checks/a.mjs mode=create\nA\nREPL[step-1]_END'
     + '\nREPL[step-2]_BEGIN target=checks/b.mjs mode=create\nB\nREPL[step-2]_END';
   const rep = REPORT + '\nREPLACEMENT_SCAN=0\nREPLACEMENT_PASS=done';
@@ -756,8 +812,8 @@ check('replacement-gate-recompute-actual-not-done', () => {
 check('replacement-gate-recompute-file-missing-not-done', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'frc-ws-miss-'));
   const replPlan = PLAN.replace('FINAL_REVIEW_CONTRACT_END', 'REPLACEMENT_REQUIRED=true\nFINAL_REVIEW_CONTRACT_END')
-    + '\n## Files（Create / Modify / Test）\n**Create**\n| 文件 | 用途 | 类型 |\n|---|---|---|\n| `checks/a.mjs` | a | 代码 |\n| `checks/b.mjs` | b | 代码 |'
-    + '\n```js\nA\n```\n\n```js\nB\n```'
+    + '\n## Files\n| 动作 | 文件 |\n|---|---|\n| Create | `checks/a.mjs` |\n| Create | `checks/b.mjs` |'
+    + '\n## 冻结块\n```js\nA\n```\n\n```js\nB\n```'
     + '\nREPL[step-1]_BEGIN target=checks/a.mjs mode=create\nA\nREPL[step-1]_END'
     + '\nREPL[step-2]_BEGIN target=checks/b.mjs mode=create\nB\nREPL[step-2]_END';
   fs.mkdirSync(path.join(dir, 'checks'), { recursive: true });
@@ -774,7 +830,7 @@ check('replacement-gate-recompute-file-missing-not-done', () => {
 });
 
 check('replacement-gate-missing-workspace-unverified', () => {
-  const codePlan = PLAN + '\n## Files（Create / Modify / Test）\n**Create**\n| 文件 | 用途 | 类型 |\n|---|---|---|\n| `checks/missing.mjs` | 工具 | 代码 |';
+  const codePlan = PLAN + '\n## Files\n| 动作 | 文件 |\n|---|---|\n| Create | `checks/missing.mjs` |';
   const rep = makeReport(codePlan, ['REPLACEMENT_SCAN=0', 'REPLACEMENT_PASS=done', 'FIXTURE_FIDELITY=done', 'FINAL_GATE_ALL_ZERO=true']);
   const r = verifyFinalReview({ planText: codePlan, reportText: rep, evidenceText: EVIDENCE });
   assert.equal(r.status, 'FINAL_UNVERIFIED');
@@ -795,22 +851,35 @@ check('plan-sha256-missing-rejected', () => {
   assert.ok(r.reasons.some((s) => s.includes('PLAN_SHA256_MISSING')), JSON.stringify(r.reasons));
 });
 
+// Files 区未解析动作行拒收（fail-closed）：试图声明（含 SPAN/额外列/多路径格）而不符合封闭
+//   语法两列形态的行不得静默丢弃——即便报告字段齐全、PLAN_SHA256 同步，也必须 FINAL_UNVERIFIED
+//   且行号进回执可见面；否则全畸形代码行计划会被 hasCodeChanges 误判无代码变更、交付门整体跳过。
+check('files-unparsed-action-row-rejected', () => {
+  const badPlan = PLAN + '\n## Files\n| 动作 | 文件 |\n|---|---|\n| Modify | `checks/a.mjs` | 说明列 |';
+  const r = verifyFinalReview({ planText: badPlan, reportText: makeReport(badPlan), evidenceText: EVIDENCE });
+  assert.equal(r.status, 'FINAL_UNVERIFIED', JSON.stringify(r));
+  assert.ok((r.reasons || []).some((x) => String(x).startsWith('FILES_UNPARSED_ACTION_ROW:')), JSON.stringify(r.reasons));
+  const okPlan = PLAN + '\n## Files\n| 动作 | 文件 |\n|---|---|\n| Modify | `checks/a.mjs` |';
+  const rc = verifyFinalReview({ planText: okPlan, reportText: makeReport(okPlan), evidenceText: EVIDENCE });
+  assert.ok(!(rc.reasons || []).some((x) => String(x).startsWith('FILES_UNPARSED_ACTION_ROW')), JSON.stringify(rc.reasons));
+});
+
 check('fixture-fidelity-missing-rejected', () => {
-  const codePlan = PLAN + '\n## Files（Create / Modify / Test）\n**Create**\n| 文件 | 用途 | 类型 |\n|---|---|---|\n| `checks/x.mjs` | 工具 | 代码 |';
+  const codePlan = PLAN + '\n## Files\n| 动作 | 文件 |\n|---|---|\n| Create | `checks/x.mjs` |';
   const r = verifyFinalReview({ planText: codePlan, reportText: makeReport(codePlan), evidenceText: EVIDENCE });
   assert.equal(r.status, 'FINAL_UNVERIFIED');
   assert.ok(r.reasons.some((s) => s.includes('FIXTURE_FIDELITY_MISSING')), JSON.stringify(r.reasons));
 });
 
 check('fixture-fidelity-unproven-rejected', () => {
-  const codePlan = PLAN + '\n## Files（Create / Modify / Test）\n**Create**\n| 文件 | 用途 | 类型 |\n|---|---|---|\n| `checks/x.mjs` | 工具 | 代码 |';
+  const codePlan = PLAN + '\n## Files\n| 动作 | 文件 |\n|---|---|\n| Create | `checks/x.mjs` |';
   const r = verifyFinalReview({ planText: codePlan, reportText: makeReport(codePlan, ['FIXTURE_FIDELITY=unproven:missing-table']), evidenceText: EVIDENCE });
   assert.equal(r.status, 'FINAL_UNVERIFIED');
   assert.ok(r.reasons.some((s) => s.includes('FIXTURE_FIDELITY_NOT_DONE')), JSON.stringify(r.reasons));
 });
 
 check('final-gate-all-zero-missing-rejected', () => {
-  const codePlan = PLAN + '\n## Files（Create / Modify / Test）\n**Create**\n| 文件 | 用途 | 类型 |\n|---|---|---|\n| `checks/x.mjs` | 工具 | 代码 |';
+  const codePlan = PLAN + '\n## Files\n| 动作 | 文件 |\n|---|---|\n| Create | `checks/x.mjs` |';
   const r = verifyFinalReview({ planText: codePlan, reportText: makeReport(codePlan), evidenceText: EVIDENCE });
   assert.equal(r.status, 'FINAL_UNVERIFIED');
   assert.ok(r.reasons.some((s) => s.includes('FINAL_GATE_ALL_ZERO_MISSING')), JSON.stringify(r.reasons));
@@ -822,7 +891,7 @@ check('final-gate-code-clean-positive', () => {
     fs.mkdirSync(path.join(dir, 'checks'), { recursive: true });
     fs.writeFileSync(path.join(dir, 'checks/a.mjs'), 'A\n', 'utf8');
     fs.writeFileSync(path.join(dir, 'checks/b.mjs'), 'B\n', 'utf8');
-    const codePlan = PLAN + '\n## Files（Create / Modify / Test）\n**Create**\n| 文件 | 用途 | 类型 |\n|---|---|---|\n| `checks/a.mjs` | a | 代码 |\n| `checks/b.mjs` | b | 代码 |\n```js\nA\n```\n```js\nB\n```\nREPL[step-1]_BEGIN target=checks/a.mjs mode=create\nA\nREPL[step-1]_END\nREPL[step-2]_BEGIN target=checks/b.mjs mode=create\nB\nREPL[step-2]_END';
+    const codePlan = PLAN + '\n## Files\n| 动作 | 文件 |\n|---|---|\n| Create | `checks/a.mjs` |\n| Create | `checks/b.mjs` |\n## 冻结块\n```js\nA\n```\n```js\nB\n```\nREPL[step-1]_BEGIN target=checks/a.mjs mode=create\nA\nREPL[step-1]_END\nREPL[step-2]_BEGIN target=checks/b.mjs mode=create\nB\nREPL[step-2]_END';
     const rep = makeReport(codePlan, ['REPLACEMENT_SCAN=0', 'REPLACEMENT_PASS=done', 'FIXTURE_FIDELITY=done', 'FINAL_GATE_ALL_ZERO=true']);
     const r = verifyFinalReview({ planText: codePlan, reportText: rep, evidenceText: EVIDENCE, workspace: dir });
     assert.equal(r.status, 'FINAL_OK', JSON.stringify(r.reasons));

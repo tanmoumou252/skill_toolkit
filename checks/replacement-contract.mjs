@@ -6,42 +6,67 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { createHash, randomBytes } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
-import { scanFences } from './invariants.mjs';
+import { createRequire } from 'node:module';
 import { parseFilesTables, isCodePath } from './plan-files.mjs';
 
-const BACKTICK = String.fromCharCode(96);
+// 计划侧识别单源＝唯一解析器 checks/markdown-parse.cjs（与 plan-files/final-review-contract
+//   同源，经 literal 选项注入 REPL body 接管钩子）：围栏行与 HTML 注释 span 在渲染
+//   markdown 不可见，不参与界标/字段行识别；body 提取仍用原始行（逐字冻结语义不变）。
+const require = createRequire(import.meta.url);
+const createRiskCore = require('./risk-tier-core.cjs');
+const MD_PARSE = require('./markdown-parse.cjs');
+const RISK_CORE = createRiskCore({ routine: { maxFiles: 3, codeOrConfig: false, enforcementOrSecurity: false, externalSideEffect: false, crossModule: false } });
+
 const BEGIN_RE = /^REPL\[([^\]]+)\]_BEGIN\s+target=(\S+)\s+mode=(modify|create|prose)\s*$/;
-const MALFORMED_BEGIN_RE = /^REPL\[([^\]]+)\]_BEGIN\b/;
-const FENCE_RE = new RegExp('^' + BACKTICK.repeat(3) + '|~{3}');
+const MALFORMED_BEGIN_RE = /^REPL\[([^\]]+)\]_BEGIN\b/i;
 function endRe(id) { return new RegExp('^REPL\\[' + id.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\]_END\\s*$'); }
 
-function fencedMask(text) {
+// 计划侧识别（唯一解析器 + literal 钩子）：view＝渲染可见文本（围栏行→空行、
+//   注释 span→等长空白）；inert＝识别惰性行（围栏/注释覆盖/空白）——界标与字段行仅
+//   在非惰性行参与识别；body 提取用原始行。
+// REPL body 域由载荷回调接管：BEGIN/畸形 BEGIN 只在围栏/注释外识别；进入 body 后回调优先于
+//   围栏和注释，自行跟踪 body 内嵌围栏（仅非内嵌围栏的同名 END 才闭合），body 行返回
+//   'inert' 保持惰性（原始行仍供 body 提取，不暴露为 STEP_ID）；匹配 END 才恢复。
+function planLexicon(text) {
   const src = String(text || '');
   const lines = src.split(/\r?\n/);
-  const { pairs, unclosed } = scanFences(src);
-  const fenced = new Array(lines.length).fill(false);
-  for (const p of pairs) {
-    for (let i = Math.max(0, p.openLine - 1); i <= Math.min(lines.length - 1, p.closeLine - 1); i += 1) fenced[i] = true;
-  }
-  for (const openLine of unclosed) {
-    for (let i = Math.max(0, openLine - 1); i < lines.length; i += 1) fenced[i] = true;
-  }
-  return { lines, fenced };
+  let close = null;
+  let bodyFence = null;
+  const parsed = MD_PARSE.parseMarkdown(src, {
+    literal: (line, rows, state) => {
+      if (!close) {
+        if (state.fence || state.inComment) return false;
+        const begin = line.match(BEGIN_RE) || line.match(MALFORMED_BEGIN_RE);
+        if (begin) { close = endRe(begin[1]); bodyFence = null; }
+        return false;
+      }
+      const fm = RISK_CORE.riskFenceLineMatch(line);
+      if (bodyFence) {
+        if (fm && RISK_CORE.riskFenceCloses(bodyFence, fm)) bodyFence = null;
+        return 'inert';
+      }
+      if (fm) { bodyFence = { ch: fm.ch, len: fm.len }; return 'inert'; }
+      if (close.test(line)) { close = null; return false; }
+      return 'inert';
+    },
+  });
+  const view = parsed.lines.map((lv) => lv.view);
+  const inert = view.map((v) => v.trim() === '');
+  return { lines, view, inert };
 }
 
 // REPL body／围栏声明块共享边界归一（单一事实源）：先剥最外层空行，再确认首尾围栏为
-//   覆盖全 body 的同一对（scanFences 配对 openLine=1..closeLine=length）才脱围栏。
+//   覆盖全 body 的同一对（core riskFencePairs 配对 openLine=1..closeLine=length）才脱围栏。
 //   parseReplacementContract 的 body 侧与 parseDeclaredReplacementBlocks 的 selfFenced
-//   判定共用本函数——修复：BEGIN 后隔一空行的合法围栏声明块此前在声明侧因 bodyFirst
-//   为空行被判 selfFenced=false，整个正文域被中和（declared 集丢失 → 误报
-//   body-not-a-declared-block 假红）。非围栏 body 与非同对围栏保留原行为。
+//   判定共用本函数。旧本地 FENCE_RE 预筛删除——配对判定已充分（预筛为真而配对不成立时
+//   旧行为亦为 false，等价）。body 内部围栏检测保持注释盲（B2：body 是逐字冻结内容域）。
 function normalizeFencedBody(bodyLines) {
   const body = bodyLines.slice();
   while (body.length && body[0].trim() === '') body.shift();
   while (body.length && body[body.length - 1].trim() === '') body.pop();
   let selfFenced = false;
-  if (body.length >= 2 && FENCE_RE.test(body[0].trim()) && FENCE_RE.test(body[body.length - 1].trim())) {
-    const { pairs } = scanFences(body.join('\n'));
+  if (body.length >= 2) {
+    const { pairs } = RISK_CORE.riskFencePairs(body.join('\n'));
     if (pairs.some((pair) => pair.openLine === 1 && pair.closeLine === body.length)) {
       body.shift(); body.pop(); selfFenced = true;
     }
@@ -50,13 +75,13 @@ function normalizeFencedBody(bodyLines) {
 }
 
 export function parseReplacementContract(planText) {
-  const { lines, fenced } = fencedMask(planText);
+  const { lines, view, inert } = planLexicon(planText);
   const entries = [];
   for (let i = 0; i < lines.length; i += 1) {
-    if (fenced[i]) continue;
-    const m = lines[i].match(BEGIN_RE);
+    if (inert[i]) continue;
+    const m = view[i].match(BEGIN_RE);
     if (!m) {
-      const bad = lines[i].match(MALFORMED_BEGIN_RE);
+      const bad = view[i].match(MALFORMED_BEGIN_RE);
       if (bad) entries.push({ id: bad[1], target: '-', mode: 'malformed', body: null, error: 'malformed-begin' });
       continue;
     }
@@ -64,9 +89,19 @@ export function parseReplacementContract(planText) {
     const re = endRe(id);
     let j = -1;
     for (let k = i + 1; k < lines.length; k += 1) {
-      if (!fenced[k] && re.test(lines[k])) { j = k; break; }
+      if (!inert[k] && re.test(view[k])) { j = k; break; }
     }
-    if (j < 0) { entries.push({ id, target, mode, body: null, error: 'unterminated' }); continue; }
+    if (j < 0) {
+      entries.push({ id, target, mode, body: null, error: 'unterminated' });
+      // D4 同构：未闭合块吞没其后声明——planLexicon 载荷回调在 close 未清除时把后续行
+      //   全部标 inert，本块已拒收但其后 BEGIN 形态行不得再静默消失；扫原始行（惰性
+      //   标记不参与）补记 swallowed-by-unterminated（纯增诊断面，闭合块语义不变）。
+      for (let k = i + 1; k < lines.length; k += 1) {
+        const bad = lines[k].match(BEGIN_RE) || lines[k].match(MALFORMED_BEGIN_RE);
+        if (bad) entries.push({ id: bad[1], target: '-', mode: 'malformed', body: null, error: 'swallowed-by-unterminated' });
+      }
+      continue;
+    }
     const body = normalizeFencedBody(lines.slice(i + 1, j)).body;
     entries.push({ id, target, mode, body: body.join('\n'), error: null });
   }
@@ -78,15 +113,19 @@ export function parseReplacementContract(planText) {
 //   否则正文内围栏与他处声明围栏错位配对，正文内容被计为独立声明集成员（假声明放行）。
 export function parseDeclaredReplacementBlocks(planText) {
   const src = String(planText || '');
-  const { lines, fenced } = fencedMask(src);
+  const { lines, view, inert } = planLexicon(src);
   const bodyLines = new Set();
   for (let i = 0; i < lines.length; i += 1) {
-    if (fenced[i]) continue;
-    const m = lines[i].match(BEGIN_RE);
-    if (!m) continue;
-    const re = endRe(m[1]);
+    if (inert[i]) continue;
+    const m = view[i].match(BEGIN_RE);
+    // 大小写变体/畸形 REPL_BEGIN 虽不合法，却仍是「BEGIN…END」载体：中和其 body 围栏，
+    // 防 body 内围栏混入声明集放宽 body-not-a-declared-block（与失败回执同向）。
+    const bad = m ? null : view[i].match(MALFORMED_BEGIN_RE);
+    const id = m ? m[1] : bad ? bad[1] : null;
+    if (id === null) continue;
+    const re = endRe(id);
     for (let k = i + 1; k < lines.length; k += 1) {
-      if (!fenced[k] && re.test(lines[k])) {
+      if (!inert[k] && re.test(view[k])) {
         // 仅当 REPL body 本身未被围栏包裹（归一后首/末行非围栏或非同对）时，中和其内部
         // 围栏；常规「围栏即 body 声明」形态保持原样，避免把合法声明块误中和。边界归一
         // （剥外围空行 + 同对围栏确认）与 parseReplacementContract 共用 normalizeFencedBody。
@@ -96,8 +135,13 @@ export function parseDeclaredReplacementBlocks(planText) {
       }
     }
   }
-  const masked = lines.map((l, i) => (bodyLines.has(i) ? '' : l));
-  const { pairs } = scanFences(masked.join('\n'));
+  // 声明块配对：先 riskMaskComments 掩注释（注释不可见——藏于注释的声明块不入 declared 集，
+  // fail-closed），再 riskFencePairs 配对（围栏行原文保留）。REPL body 域内行先中和，防 body
+  // 内围栏与他处声明围栏错位配对（假声明放行）。
+  // 中和在前：REPL body 域内行先置空再掩注释——body 内未配对注释起始不得吞掉后续
+  //   声明围栏；selfFenced 与真正注释隐藏保留（掩蔽后围栏行原文仍参与配对）。
+  const masked = RISK_CORE.riskMaskComments(lines.map((l, i) => (bodyLines.has(i) ? '' : l)).join('\n')).split('\n');
+  const { pairs } = RISK_CORE.riskFencePairs(masked.join('\n'));
   return new Set(pairs.map(({ openLine, closeLine }) => masked.slice(openLine, closeLine - 1).join('\n')));
 }
 
@@ -255,7 +299,7 @@ function maskPs1Comments(source) {
       //   反斜杠不是 PowerShell 引号转义符（既有 ps1-backslash-not-quote-escape-comment-after
       //   用例钉住），故仅在双引号态识别反引号。
       out.push(ch);
-      if (quote === '"' && ch === BACKTICK && i + 1 < src.length) { out.push(src[i + 1]); i += 2; continue; }
+      if (quote === '"' && ch === '`' && i + 1 < src.length) { out.push(src[i + 1]); i += 2; continue; }
       if (ch === quote) quote = null;
       i += 1;
       continue;
@@ -295,26 +339,56 @@ function maskPs1Comments(source) {
   }
   return out.join('');
 }
-// `<!-- -->` 块注释（.md）：等长空白替换，换行保留。
+// `<!-- -->` 块注释（.html/.htm）：等长空白替换，换行保留；未闭合 `<!--` 掩到 EOF
+//   （与 .md 的 riskMaskComments 同向 fail-closed）。
 function maskHtmlComments(source) {
-  return String(source || '').replace(/<!--[\s\S]*?-->/g, (m) => m.replace(/[^\n]/g, ' '));
+  const src = String(source || '');
+  const masked = src.replace(/<!--[\s\S]*?-->/g, (m) => m.replace(/[^\n]/g, ' '));
+  // 未闭合 <!-- 掩到 EOF：已闭合注释掩完后残留的 `<!--` 只可能是未闭合起始；HTML 无
+  //   markdown 代码 span（反引号是字面文本），故不用 riskLexPlan。保持行结构与等长空白；
+  //   误掩只使区间更易被判「完全位于注释内」＝更严，不产生 fail-open。
+  const open = masked.indexOf('<!--');
+  if (open < 0) return masked;
+  return masked.slice(0, open) + masked.slice(open).replace(/[^\n]/g, ' ');
 }
 // 按目标扩展名分派掩码；返回 null 表示该扩展名注释区无法可靠识别（unverifiable，不得原文匹配定 applied）。
-//   .json/.txt 无注释语法，原文即无注释基线。
+//   注意：本表是注释语法分派（语言族表），不是代码/文档分类——代码/文档的唯一判定是 core
+//   riskIsCodePath（plan-files.mjs 重导出；本文件 isCodePath/codeSet 判定经该单源消费）。
+//   .json/.txt 无注释语法，原文即无注释基线。无扩展名目标按单源分类器分流：逻辑目标
+//   （bin/foo、Makefile、Dockerfile 等）注释语法不可识别 → null（unverifiable 交人类裁决，
+//   封死「冻结注释行即计 applied」绕过面，与未知注释语法扩展名的既有模式一致）；
+//   纯文档基名（README/LICENSE 等）沿用恒等原文基线做逐字行匹配（文档先例，与 .txt 同构）。
 function maskTargetComments(target, text) {
-  const name = normTarget(target).toLowerCase();
+  // 防御性 null 守卫：verifyReplacementFidelity 主流程在 :abs 处先行拒收不可解析目标，
+  //   本守卫只兜直调面——返回 null 表示无法分派掩码（unverifiable），不猜扩展名。
+  const normalizedTarget = normTarget(target);
+  if (normalizedTarget === null) return null;
+  const name = normalizedTarget.toLowerCase();
   const dot = name.lastIndexOf('.');
   const ext = dot < 0 ? '' : name.slice(dot);
   if (ext === '.mjs' || ext === '.cjs' || ext === '.js' || ext === '.jsx' || ext === '.ts' || ext === '.tsx') return maskJsComments(text);
   if (ext === '.sh' || ext === '.bash' || ext === '.yml' || ext === '.yaml') return maskHashComments(text);
   if (ext === '.ps1') return maskPs1Comments(text); // .ps1 有 `<# … #>` 块注释，单独分派
-  if (ext === '.md' || ext === '.html' || ext === '.htm') return maskHtmlComments(text);
+  if (ext === '.md') return RISK_CORE.riskMaskComments(text); // D12/D18：反引号代码 span 内 `<!--` 不开注释、未闭合注释掩到 EOF（B1 边界：.html/.htm 维持原正则——HTML 反引号是字面文本，markdown 规则不适用）
+  if (ext === '.html' || ext === '.htm') return maskHtmlComments(text);
   if (ext === '.json' || ext === '.txt') return text;
+  if (ext === '') return isCodePath(target) ? null : text;
   return null;
 }
 
 function sha(s) { return createHash('sha256').update(s).digest('hex').slice(0, 12); }
-function normTarget(t) { return String(t).replace(/\\/g, '/').replace(/^\.\//, ''); }
+// 目标路径规范化单源＝core riskNormalizePath（与档位推导、plan-files 同一段栈消解）；不可解析
+//   （绝对、盘符、UNC、越根、消解为空）返回 null，调用方一律 fail-closed 拒收，不猜工作区根。
+function normTarget(t) { return RISK_CORE.riskNormalizePath(t); }
+// A3 路径判定单源：规范化结果为 null/空串一律拒收，不参与相等比较（null===null 曾绕过
+//   out-refuse-overwrite）；仅两侧均为非空可规范化结果时按等价归一判等。
+function sameManifestTarget(left, right) {
+  if (left === null || left === undefined || right === null || right === undefined) return false;
+  if (String(left).trim() === '' || String(right).trim() === '') return false;
+  const a = normTarget(left);
+  const b = normTarget(right);
+  return a !== null && a !== '' && b !== null && b !== '' && a === b;
+}
 function withinRoot(root, abs) {
   const rel = path.relative(path.resolve(root), path.resolve(abs));
   return rel !== '' && !rel.startsWith('..' + path.sep) && rel !== '..' && !path.isAbsolute(rel);
@@ -329,9 +403,18 @@ function outRejected(out) {
 }
 
 export function verifyReplacementFidelity({ planText, workspace = process.cwd(), requiredSteps = [] }) {
+  // A2 不可解析通道：正文含跨行跨度退化标记一律拒收（不得部分采集、定 done）。
+  if (RISK_CORE.riskBodyUnparsable(String(planText || ''))) {
+    return {
+      rows: ['REPL step=- target=- mode=- status=unverifiable reason=body-unparsable sha=-'],
+      fidelity: 'REPLACEMENT_FIDELITY=partial:body-unparsable',
+      scan: 1,
+      failures: ['body-unparsable'],
+    };
+  }
   const entries = parseReplacementContract(planText);
   const { codeFiles } = parseFilesTables(planText);
-  const codeSet = new Set(codeFiles.map((p) => normTarget(p)));
+  const codeSet = new Set(codeFiles.map((p) => normTarget(p)).filter((p) => p !== null));
   const declared = parseDeclaredReplacementBlocks(planText);
   const rows = []; const failures = [];
   const covered = new Set(entries.map((e) => e.id));
@@ -348,7 +431,9 @@ export function verifyReplacementFidelity({ planText, workspace = process.cwd(),
       failures.push(e.id);
       continue;
     }
-    const abs = path.resolve(workspace, normTarget(e.target));
+    const normalizedTarget = normTarget(e.target);
+    if (normalizedTarget === null) { rows.push('REPL step=' + e.id + ' target=' + e.target + ' mode=' + e.mode + ' status=malformed reason=target-unparsable sha=' + short); failures.push(e.id); continue; }
+    const abs = path.resolve(workspace, normalizedTarget);
     if (!withinRoot(workspace, abs)) { rows.push('REPL step=' + e.id + ' target=' + e.target + ' mode=' + e.mode + ' status=malformed reason=target-outside-workspace sha=' + short); failures.push(e.id); continue; }
     // 逐段收容：解析路径的既有目录段不得为符号链接（防中段链接逃逸而末级自身非链接）；
     //   末级链接拒绝文案保持 target-symlink，中段链接单独记 target-dir-symlink。
@@ -385,12 +470,30 @@ export function verifyReplacementFidelity({ planText, workspace = process.cwd(),
     if (applied) rows.push('REPL step=' + e.id + ' target=' + e.target + ' mode=' + e.mode + ' status=applied sha=' + short);
     else { rows.push('REPL step=' + e.id + ' target=' + e.target + ' mode=' + e.mode + ' status=not_applied sha=' + short); failures.push(e.id); }
   }
-  const frozenTargets = new Set(entries.filter((e) => e.mode === 'create' || e.mode === 'modify').map((e) => normTarget(e.target)));
+  const frozenTargets = new Set(entries.filter((e) => e.mode === 'create' || e.mode === 'modify').map((e) => normTarget(e.target)).filter((p) => p !== null));
   for (const cf of codeFiles) {
     if (!frozenTargets.has(normTarget(cf))) { rows.push('REPL step=- target=' + cf + ' mode=- status=malformed reason=code-file-not-frozen sha=-'); failures.push('code:' + cf); }
   }
   for (const stepId of requiredSteps) {
     if (!covered.has(stepId)) { rows.push('REPL step=' + stepId + ' target=- mode=- status=malformed sha=-'); failures.push(stepId); }
+  }
+  // 畸形 STEP_ID= 行不得静默丢失收窄 requiredSteps（fail-closed）：无论调用方是否传 requiredSteps，
+  //   FINAL_REVIEW_CONTRACT 块内「看起来像 STEP_ID 但不合严格 ^STEP_ID=(\S+)\s*$」的行一律记 malformed。
+  //   识别跑在 view 上（注释与围栏均不可见——与 dev 侧 final-review-contract stripFences 同契约）。
+  const stepLines = planLexicon(planText);
+  let inFinal = false;
+  let malformedStep = 0;
+  for (let i = 0; i < stepLines.lines.length; i += 1) {
+    if (stepLines.inert[i]) continue;
+    const line = stepLines.view[i].trim();
+    if (line === 'FINAL_REVIEW_CONTRACT_BEGIN') { inFinal = true; continue; }
+    if (line === 'FINAL_REVIEW_CONTRACT_END') { inFinal = false; continue; }
+    if (!inFinal) continue;
+    if (/^STEP_ID\b/i.test(line) && !/^STEP_ID=(\S+)\s*$/.test(line)) malformedStep += 1;
+  }
+  if (malformedStep > 0) {
+    rows.push('REPL step=- target=- mode=- status=malformed reason=malformed-step-id sha=-');
+    failures.push('malformed-step-id');
   }
   const uniqFailures = [...new Set(failures)];
   let fidelity;
@@ -402,12 +505,12 @@ export function verifyReplacementFidelity({ planText, workspace = process.cwd(),
 
 function readArg(argv, flag) { const i = argv.indexOf(flag); return i >= 0 && i + 1 < argv.length ? argv[i + 1] : null; }
 export function readFinalStepIds(text) {
-  const { lines, fenced } = fencedMask(text);
+  const { lines, view, inert } = planLexicon(text);
   const out = [];
   let inside = false;
   for (let i = 0; i < lines.length; i += 1) {
-    if (fenced[i]) continue;
-    const line = lines[i].trim();
+    if (inert[i]) continue;
+    const line = view[i].trim();
     if (line === 'FINAL_REVIEW_CONTRACT_BEGIN') { inside = true; continue; }
     if (line === 'FINAL_REVIEW_CONTRACT_END') { inside = false; continue; }
     if (!inside) continue;
@@ -429,7 +532,7 @@ function guardOut(out, workspace, manifestOut) {
     cur = path.join(cur, seg);
     if (isSymlink(cur)) return 'bad-out';
   }
-  const manifestTarget = manifestOut !== null && normTarget(manifestOut) === normTarget(out);
+  const manifestTarget = manifestOut !== null && sameManifestTarget(manifestOut, out);
   if (fs.existsSync(abs) && !manifestTarget) return 'out-refuse-overwrite';
   return null;
 }
@@ -437,6 +540,8 @@ function guardOut(out, workspace, manifestOut) {
 // 1343：清单目标写出原子化——独占临时文件（O_EXCL）全量写入后 renameSync 原子换名
 //   （先毁后建一票否决：旧清单字节在新字节完整落位前全程在场；中途失败清临时件、
 //   旧目标逐字不变）。fsImpl 注入供单元级故障注入测试。
+export { sameManifestTarget };
+
 export function writeOutManifest(abs, content, fsImpl = fs) {
   const tmp = abs + '.tmp-' + randomBytes(6).toString('hex');
   try {
@@ -470,7 +575,7 @@ if (isMain) {
     const guard = guardOut(out, workspace, manifestOut);
     if (guard) { console.log('REPLACEMENT_FIDELITY=partial:' + guard); process.exit(1); }
     const abs = path.resolve(workspace, out);
-    const isManifestTarget = manifestOut !== null && normTarget(manifestOut) === normTarget(out);
+    const isManifestTarget = manifestOut !== null && sameManifestTarget(manifestOut, out);
     try {
       // 1343：manifest 目标改经原子写（临时件＋换名）；其余目标维持 'wx' 独占创建。
       if (isManifestTarget) writeOutManifest(abs, manifest);

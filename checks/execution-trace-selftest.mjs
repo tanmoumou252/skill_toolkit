@@ -132,6 +132,17 @@ check('trace-canonical-line-parse', () => {
   assert.equal(parsed.errors.length, 0);
   assert.equal(parsed.entries[0].line, 2);
 });
+
+// D4 同构：围栏/注释掩蔽的 EXECUTION_TRACE= 前缀行留痕（masked），不影响 entries/errors。
+check('trace-masked-prefix-lines-recorded', () => {
+  const line = formatTraceLine(validTrace(), schema);
+  const fenced = parseTraceLines('text\n' + line + '\n```\n' + line + '\n```', schema);
+  assert.deepEqual(fenced.masked, [{ line: 4, reason: 'fence' }], '围栏内前缀行须留痕: ' + JSON.stringify(fenced.masked));
+  assert.equal(fenced.entries.length, 1);
+  const commented = parseTraceLines('<!--\n' + line + '\n-->', schema);
+  assert.equal(commented.entries.length, 0);
+  assert.deepEqual(commented.masked, [{ line: 2, reason: 'comment' }], '注释内前缀行须留痕: ' + JSON.stringify(commented.masked));
+});
 check('trace-fence-outside-not-trigger', () => {
   const line = formatTraceLine(validTrace(), schema);
   const parsed = parseTraceLines('```\nEXECUTION_TRACE_REQUIRED=pr-reviewer.fixture-rerun/fixture-rerun\n' + line + '\n```', schema);
