@@ -1584,13 +1584,14 @@ async function main() {
     let out2;
     try { out2 = JSON.parse(sess.responses[2]?.content?.[0]?.text || '{}'); } catch { out2 = null; }
     check('derive-risk-tier-routine',
-      out2 && out2.tier === 'ROUTINE' && out2.basis === 'RISK_BASIS=1|否|否|否|否' && out2.mismatch === false && out2.declared === '1|否|否|否|否',
+      out2 && out2.tier === 'ROUTINE' && out2.basis === 'RISK_BASIS=1|否|否|否|否' && out2.mismatch === false && out2.declared === '1|否|否|否|否' && out2.runMode === 'fast',
       JSON.stringify(sess.responses[2]));
+    check('derive-risk-tier-routine-runmode-fast', !!out2 && out2.runMode === 'fast', JSON.stringify(sess.responses[2]));
     check('derive-risk-tier-invalid-args', sess.responses[3]?.isError === true, JSON.stringify(sess.responses[3]));
     let out4;
     try { out4 = JSON.parse(sess.responses[4]?.content?.[0]?.text || '{}'); } catch { out4 = null; }
     check('derive-risk-tier-governed-mismatch',
-      out4 && out4.tier === 'GOVERNED' && out4.mismatch === true && out4.basis === 'RISK_BASIS=4|是|否|否|否',
+      out4 && out4.tier === 'GOVERNED' && out4.mismatch === true && out4.basis === 'RISK_BASIS=4|是|否|否|否' && out4.runMode === 'full',
       JSON.stringify(sess.responses[4]));
     sess.cleanup(); cleanDir(tmp);
   }
@@ -3309,13 +3310,15 @@ async function main() {
     const rootMain = fs.mkdtempSync(path.join(os.tmpdir(), 'mcp-id-main-'));
     const planRel = '20261127-plan.md';
     const sMain = await runSession({ role: 'main', workdir: rootMain, envExtra: { MCP_WRITE_MODE: 'all' }, actions: [
-      { id: 1, tool: 'write_scoped_file', args: { filename: planRel, content: '# plan', createOnly: true } },
+      // 可路由产物＋createOnly＋非空 content 现为骨架注入拒绝面；此处改走覆盖写保留「主实例无 report meta 放行」原意。
+      { id: 1, tool: 'write_scoped_file', args: { filename: planRel, content: '# plan' } },
     ] });
     check('main-writer-no-report-meta-allow-kept', sMain.responses[1]?.isError !== true && readTmp(rootMain, '.kilo/plans/' + planRel) === '# plan', 'main writer must stay allowed without report meta');
 
     const r2Rel = 'pr-review/20261127-plan-r2-pr-review.md';
     const sR2 = await runSession({ role: 'subagent', workdir: rootA, envExtra: { MCP_WRITE_MODE: 'all' }, actions: [
-      { id: 1, tool: 'write_scoped_file', args: { filename: r2Rel, content: '# r2', createOnly: true }, meta: metaFor(r2Rel) },
+      // 同上：r2 报告属可路由产物，createOnly＋非空改为拒绝面；改走覆盖写保留「r2 报告 meta 绑定放行」原意。
+      { id: 1, tool: 'write_scoped_file', args: { filename: r2Rel, content: '# r2' }, meta: metaFor(r2Rel) },
     ] });
     check('r2-report-meta-allow-kept', sR2.responses[1]?.isError !== true && readTmp(rootA, '.kilo/plans/' + r2Rel) === '# r2', 'r2 report path must be allowed');
 

@@ -24,6 +24,16 @@ function makeFixture(lineCount, segmentsPerLine) {
   for (let i = 0; i < lineCount; i += 1) lines.push(makeLine(segmentsPerLine));
   return lines.join('\n') + '\n';
 }
+// 无 `>` 夹具：每行含大量反引号串与 `<a` 标签候选但整行无 `>`，
+//   标签正则逐候选扫到行尾时呈平方级。
+function makeNoGtLine(segments) {
+  return Array.from({ length: segments }, () => '`x` <a').join(' ');
+}
+function makeNoGtFixture(lineCount, segmentsPerLine) {
+  const lines = ['# perf no-gt fixture', ''];
+  for (let i = 0; i < lineCount; i += 1) lines.push(makeNoGtLine(segmentsPerLine));
+  return lines.join('\n') + '\n';
+}
 
 function countInlines(parsed) {
   let codeSpans = 0;
@@ -70,6 +80,21 @@ const tS = timeMin(() => parseMarkdown(fixtureS), 3);
 const t2S = timeMin(() => parseMarkdown(fixture2S), 3);
 const ratio = t2S / tS;
 check('perf-linear-scaling', ratio < 3.0, `tS=${tS.toFixed(1)}ms t2S=${t2S.toFixed(1)}ms ratio=${ratio.toFixed(2)}`);
+
+const noGtFixtureS = makeNoGtFixture(N, SEGMENTS);
+const noGtFixture2S = makeNoGtFixture(N, 2 * SEGMENTS);
+parseMarkdown(noGtFixtureS);
+parseMarkdown(noGtFixture2S);
+const noGtCountsS = countInlines(parseMarkdown(noGtFixtureS));
+const noGtCounts2S = countInlines(parseMarkdown(noGtFixture2S));
+check('perf-no-gt-fixture-correctness',
+  noGtCountsS.codeSpans === N * SEGMENTS && noGtCountsS.htmlInlines === 0
+    && noGtCounts2S.codeSpans === 2 * noGtCountsS.codeSpans && noGtCounts2S.htmlInlines === 0,
+  'S=' + JSON.stringify(noGtCountsS) + ' 2S=' + JSON.stringify(noGtCounts2S));
+const tNoGtS = timeMin(() => parseMarkdown(noGtFixtureS), 3);
+const tNoGt2S = timeMin(() => parseMarkdown(noGtFixture2S), 3);
+const ratioNoGt = tNoGt2S / tNoGtS;
+check('perf-no-gt-linear-scaling', ratioNoGt < 3.0, `tNoGtS=${tNoGtS.toFixed(1)}ms tNoGt2S=${tNoGt2S.toFixed(1)}ms ratio=${ratioNoGt.toFixed(2)}`);
 
 console.log('markdown-ir-adapter-perf-selftest failures=' + failures);
 process.exit(failures === 0 ? 0 : 1);

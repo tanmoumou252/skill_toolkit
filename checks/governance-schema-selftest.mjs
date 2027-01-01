@@ -1,6 +1,7 @@
 // governance-schema-selftest.mjs — Schema 单源、fail-closed 与边界契约 Red/Green 夹具。
 // 期望值从主计划行为契约推导；红灯阶段所有导出以安全桩提供，断言失败为 [PASS-RED] 契约缺失，
 // 不使用会在 ESM 链接期崩溃的裸命名导入伪造红灯。
+import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as g from './governance-schema.mjs';
@@ -17,6 +18,7 @@ const validateGovernanceSchema = hasFn('validateGovernanceSchema');
 const parseRiskBasis = hasFn('parseRiskBasis');
 const classifyRisk = hasFn('classifyRisk');
 const classifyReviewDepth = hasFn('classifyReviewDepth');
+const classifyRunMode = hasFn('classifyRunMode');
 const runtimePackPath = hasFn('runtimePackPath');
 const deriveRiskBasis = hasFn('deriveRiskBasis');
 const deriveRiskBasisFromPlan = hasFn('deriveRiskBasisFromPlan');
@@ -103,10 +105,16 @@ badSchemaCase('schema-rule-executor-required-all-tokens-extra-first-rejected', (
 badSchemaCase('schema-rule-executor-forbidden-pattern-missing-value-rejected', (s) => { s.ruleExecutor.rules.push({ id: 'x', kind: 'forbidden_pattern', scope: '.*', msg: 'x' }); });
 badSchemaCase('schema-rule-executor-forbidden-pattern-bad-regex-rejected', (s) => { s.ruleExecutor.rules.push({ id: 'x', kind: 'forbidden_pattern', scope: '.*', msg: 'x', value: '(' }); });
 badSchemaCase('schema-rule-executor-forbidden-pattern-extra-values-rejected', (s) => { s.ruleExecutor.rules.push({ id: 'x', kind: 'forbidden_pattern', scope: '.*', msg: 'x', value: 'x', values: ['a'] }); });
-badSchemaCase('schema-threshold-string-rejected', (s) => { s.reviewDepths.light.maxFiles = '3'; });
+badSchemaCase('schema-threshold-string-rejected', (s) => { s.reviewDepths.mini.maxFiles = '3'; });
 badSchemaCase('schema-routine-ge-standard-rejected', (s) => { s.risk.routine.maxFiles = 11; s.reviewDepths.standard.maxFiles = 10; });
-badSchemaCase('schema-light-max-must-equal-routine', (s) => { s.reviewDepths.light.maxFiles = s.risk.routine.maxFiles + 1; });
-badSchemaCase('schema-standard-min-must-follow-light', (s) => { s.reviewDepths.standard.minFiles = s.reviewDepths.light.maxFiles + 2; });
+badSchemaCase('schema-mini-max-must-equal-routine', (s) => { s.reviewDepths.mini.maxFiles = s.risk.routine.maxFiles + 1; });
+badSchemaCase('schema-standard-min-must-follow-mini', (s) => { s.reviewDepths.standard.minFiles = s.reviewDepths.mini.maxFiles + 2; });
+badSchemaCase('schema-mini-threshold-string-rejected', (s) => { s.reviewDepths.mini.docsOnly = 'true'; });
+badSchemaCase('schema-light-key-rejected', (s) => { s.reviewDepths.light = s.reviewDepths.mini; delete s.reviewDepths.mini; });
+badSchemaCase('schema-runmodes-unknown-key-rejected', (s) => { s.runModes.unknown = true; });
+badSchemaCase('schema-runmodes-tier-map-bijective', (s) => { s.runModes.tierMap.GOVERNED = 'fast'; });
+badSchemaCase('schema-runmodes-fast-no-shadow', (s) => { s.runModes.fast.shadowReview = true; });
+badSchemaCase('schema-runmodes-missing-rejected', (s) => { delete s.runModes; });
 badSchemaCase('schema-standard-range-ordered', (s) => { s.reviewDepths.standard.minFiles = s.reviewDepths.standard.maxFiles + 1; });
 badSchemaCase('schema-deep-min-must-follow-standard', (s) => { s.reviewDepths.deep.minFiles = s.reviewDepths.standard.maxFiles + 2; });
 badSchemaCase('schema-unknown-loader-rejected', (s) => { s.platformLoaders.unknown = 'x'; });
@@ -127,16 +135,68 @@ if (schema) {
   const scoped = structuredClone(schema);
   const basis = parseRiskBasis('RISK_BASIS=2|否|否|否|是');
   scoped.reviewDepths.deep.crossModule = false;
-  check('schema-cross-module-switch-off', classifyReviewDepth(basis, scoped).depth === 'standard');
+  check('schema-cross-module-switch-off', classifyReviewDepth(basis, scoped).depth === 'mini');
   scoped.reviewDepths.deep.crossModule = true;
-  scoped.risk.routine.crossModule = true;
-  check('schema-deep-before-light', classifyReviewDepth(basis, scoped).depth === 'deep');
+  check('schema-deep-before-mini', classifyReviewDepth(basis, scoped).depth === 'deep');
+  // runMode 与 depth 正交（schema 已加载分支）：ROUTINE⇒fast 且无深度；GOVERNED⇒full 按阈值定深度。
+  const fastRes = classifyReviewDepth(parseRiskBasis('RISK_BASIS=3|否|否|否|否'), schema);
+  check('schema-fast-no-depth', fastRes.runMode === 'fast' && fastRes.depth === 'N/A', JSON.stringify(fastRes));
+  const miniRes = classifyReviewDepth(parseRiskBasis('RISK_BASIS=3|否|是|否|否'), schema);
+  check('schema-governed-mini', miniRes.runMode === 'full' && miniRes.depth === 'mini', JSON.stringify(miniRes));
+  const badRes = classifyReviewDepth(parseRiskBasis('RISK_BASIS=bad'), schema);
+  check('schema-mini-requires-valid-basis', badRes.depth !== 'mini', JSON.stringify(badRes));
+  check('schema-classify-runmode-matrix',
+    classifyRunMode('ROUTINE', schema) === 'fast' && classifyRunMode('GOVERNED', schema) === 'full' && classifyRunMode('unknown', schema) === 'full' && classifyRunMode(undefined, schema) === 'full');
+  let lightMsg = '';
+  try {
+    const s2 = structuredClone(schema);
+    s2.reviewDepths.light = s2.reviewDepths.mini;
+    delete s2.reviewDepths.mini;
+    validateGovernanceSchema(s2);
+  } catch (e) { lightMsg = String((e && e.message) || e); }
+  check('schema-light-key-message', /governance-schema-invalid/.test(lightMsg) && /已改名 mini/.test(lightMsg), lightMsg);
+  // !schema 分支 fail-closed：无 schema 即无 tierMap，runMode 取 full，绝不允许缺省落 fast。
+  const noSchema = classifyReviewDepth(parseRiskBasis('RISK_BASIS=3|否|否|否|否'));
+  check('schema-depth-no-schema-runmode-full', noSchema.depth === 'deep' && noSchema.runMode === 'full', JSON.stringify(noSchema));
 }
 badSchemaCase('schema-v1-rejected', (s) => { s.schemaVersion = 1; });
 let pathEscaped = false;
 try { runtimePackPath('../evil', 'execution'); pathEscaped = true; } catch { /* expected fail-closed */ }
 check('schema-runtime-path-canonical', (() => { try { return runtimePackPath('kilocode', 'plan-writer') === 'skills/runtime-kilocode-plan-writer-governance/SKILL.md'; } catch { return false; } })());
 check('schema-runtime-path-escape-rejected', !pathEscaped);
+// 定向零残留闸：旧深度名（light）与旧档位称（轻量*）不得残留于契约/校验/技能/安装态源码。
+// 禁词集以字符数组拼接构造（源文不含禁词本串，闸体不自指命中）；扫描域排除本文件自身——
+//   下方 schema-light-key-rejected / schema-light-key-message 的旧键反例夹具是合法测试形态。
+{
+  const RESIDUE_TOKENS = [
+    ['轻', '量', '模', '式'].join(''),
+    ['轻', '量', '档'].join(''),
+    ['轻', '量', '例', '外'].join(''),
+    ['轻', '量', '（'].join(''),
+    ['轻', '量', '＝'].join(''),
+    ['轻', '量', '前', '置'].join(''),
+    ['轻', '量', '返', '工'].join(''),
+    ['轻', '量', '须'].join(''),
+    ['reviewDepths', 'light'].join('.'),
+  ];
+  const RESIDUE_WHITELIST = ['skills/pwsh-gnu-bridge', 'skills/lean-readme', 'spec/blocks/agents-md-execution-iron-laws.md', 'mcp/webui-client.html', 'mcp/README.md', 'mcp/tests/sandbox-probe.mjs'];
+  const RESIDUE_SELF = ['checks/governance-schema-selftest.mjs'];
+  const RESIDUE_SKIP_DIRS = new Set(['node_modules', 'vendor', '.git', 'plans']);
+  const hits = [];
+  const walk = (dir) => {
+    for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+      const abs = path.join(dir, e.name);
+      const rel = path.relative(root, abs).replace(/\\/g, '/');
+      if (e.isDirectory()) { if (!RESIDUE_SKIP_DIRS.has(e.name)) walk(abs); continue; }
+      if (RESIDUE_SELF.includes(rel)) continue;
+      if (RESIDUE_WHITELIST.some((w) => rel === w || rel.startsWith(w + '/'))) continue;
+      const body = fs.readFileSync(abs, 'utf8');
+      if (RESIDUE_TOKENS.some((t) => body.includes(t))) hits.push(rel);
+    }
+  };
+  for (const d of ['spec', 'checks', 'skills', 'mcp']) walk(path.join(root, d));
+  check('repo-no-light-residue', hits.length === 0, '命中: ' + hits.join(', '));
+}
 check('schema-openchamber-loader-and-tool-invocation',
   !!schema && typeof schema.platformLoaders.openchamber === 'string'
     && schema.platformLoaders.openchamber.includes('~/.config/opencode/skills')

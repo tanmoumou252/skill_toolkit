@@ -12,7 +12,7 @@ const require = createRequire(import.meta.url);
 const createRiskCore = require('./risk-tier-core.cjs');
 const MD_PARSE = require('./markdown-parse.cjs');
 // 工厂注入单源：deriveRiskTierFromPlan 只消费 MD_PARSE 唯一解析器（MCP 侧由生成器同源拼接注入）。
-const makeRiskCore = (routine) => createRiskCore({ routine, mdParse: MD_PARSE });
+const makeRiskCore = (routine, runModes) => createRiskCore({ routine, runModes, mdParse: MD_PARSE });
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(HERE, '..');
@@ -21,6 +21,7 @@ export const STRICT_TOP_KEYS = [
   'schemaVersion',
   'risk',
   'reviewDepths',
+  'runModes',
   'runtimeProfiles',
   'platformLoaders',
   'artifactNames',
@@ -191,20 +192,40 @@ export function validateGovernanceSchema(schema) {
 
   const depths = schema.reviewDepths;
   if (!isRecord(depths)) throw invalid('reviewDepths 必须为对象');
-  const dkUnexpected = Object.keys(depths).filter((k) => !['light', 'standard', 'deep'].includes(k));
-  if (dkUnexpected.length > 0) throw invalid('reviewDepths 未知键: ' + dkUnexpected.join(','));
-  if (!isRecord(depths.light) || !isRecord(depths.standard) || !isRecord(depths.deep)) throw invalid('reviewDepths 档位必须为对象');
-  int(depths.light.maxFiles, 'reviewDepths.light.maxFiles');
-  bool(depths.light.docsOnly, 'reviewDepths.light.docsOnly');
+  const dkUnexpected = Object.keys(depths).filter((k) => !['mini', 'standard', 'deep'].includes(k));
+  if (dkUnexpected.length > 0) throw invalid('reviewDepths 未知键: ' + dkUnexpected.join(',') + (dkUnexpected.includes('light') ? '（light 已改名 mini，破坏性升级，无兼容别名）' : ''));
+  if (!isRecord(depths.mini) || !isRecord(depths.standard) || !isRecord(depths.deep)) throw invalid('reviewDepths 档位必须为对象');
+  int(depths.mini.maxFiles, 'reviewDepths.mini.maxFiles');
+  bool(depths.mini.docsOnly, 'reviewDepths.mini.docsOnly');
   int(depths.standard.minFiles, 'reviewDepths.standard.minFiles');
   int(depths.standard.maxFiles, 'reviewDepths.standard.maxFiles');
   int(depths.deep.minFiles, 'reviewDepths.deep.minFiles');
   bool(depths.deep.crossModule, 'reviewDepths.deep.crossModule');
   if (routine.maxFiles >= depths.standard.maxFiles) throw invalid('routine.maxFiles 必须小于 standard.maxFiles');
-  if (depths.light.maxFiles !== routine.maxFiles) throw invalid('reviewDepths.light.maxFiles 必须等于 risk.routine.maxFiles');
-  if (depths.standard.minFiles !== depths.light.maxFiles + 1) throw invalid('reviewDepths.standard.minFiles 必须等于 light.maxFiles + 1');
+  if (depths.mini.maxFiles !== routine.maxFiles) throw invalid('reviewDepths.mini.maxFiles 必须等于 risk.routine.maxFiles');
+  if (depths.standard.minFiles !== depths.mini.maxFiles + 1) throw invalid('reviewDepths.standard.minFiles 必须等于 mini.maxFiles + 1');
   if (depths.standard.minFiles > depths.standard.maxFiles) throw invalid('reviewDepths.standard.minFiles 不得大于 standard.maxFiles');
   if (depths.deep.minFiles !== depths.standard.maxFiles + 1) throw invalid('reviewDepths.deep.minFiles 必须等于 standard.maxFiles + 1');
+
+  const runModes = schema.runModes;
+  if (!isRecord(runModes)) throw invalid('runModes 必须为对象');
+  const rmUnexpected = Object.keys(runModes).filter((k) => !['key', 'tierMap', 'fast', 'full'].includes(k));
+  if (rmUnexpected.length > 0) throw invalid('runModes 未知键: ' + rmUnexpected.join(','));
+  str(runModes.key, 'runModes.key');
+  if (runModes.key !== 'RUN_MODE') throw invalid('runModes.key 必须为 RUN_MODE');
+  stringMap(runModes.tierMap, ['ROUTINE', 'GOVERNED'], 'runModes.tierMap');
+  if (runModes.tierMap.ROUTINE === runModes.tierMap.GOVERNED) throw invalid('runModes.tierMap 必须双射（ROUTINE 与 GOVERNED 不得同值）');
+  if (runModes.tierMap.ROUTINE !== 'fast' || runModes.tierMap.GOVERNED !== 'full') throw invalid('runModes.tierMap 必须为 ROUTINE=fast / GOVERNED=full');
+  for (const modeKey of ['fast', 'full']) {
+    const m = runModes[modeKey];
+    if (!isRecord(m)) throw invalid('runModes.' + modeKey + ' 必须为对象');
+    const mk = ['shadowReview', 'loadRuntimePack', 'loadAst'];
+    const mkUnexpected = Object.keys(m).filter((k) => !mk.includes(k));
+    if (mkUnexpected.length > 0) throw invalid('runModes.' + modeKey + ' 未知键: ' + mkUnexpected.join(','));
+    for (const k of mk) bool(m[k], 'runModes.' + modeKey + '.' + k);
+  }
+  if (runModes.fast.shadowReview !== false) throw invalid('runModes.fast.shadowReview 必须为 false');
+  if (runModes.full.shadowReview !== true) throw invalid('runModes.full.shadowReview 必须为 true');
 
   const profiles = schema.runtimeProfiles;
   if (!isRecord(profiles)) throw invalid('runtimeProfiles 必须为对象');
@@ -260,10 +281,10 @@ export function deriveRiskBasis(input, schema) {
 
 export function deriveRiskBasisFromPlan(planText, schema) {
   const s = schema || loadGovernanceSchema(ROOT);
-  const core = makeRiskCore(s.risk.routine);
+  const core = makeRiskCore(s.risk.routine, s.runModes);
   const out = core.deriveRiskTierFromPlan(planText);
-  // dev 公共面四字段（I15）：declared 为 MCP-only 输出，不进 dev 返回。
-  return { basis: out.basis, tier: out.tier, mismatch: out.mismatch, reasons: out.reasons };
+  // dev 公共面（I15）：declared 为 MCP-only 输出，不进 dev 返回；runMode 与 MCP 同源同形。
+  return { basis: out.basis, tier: out.tier, mismatch: out.mismatch, reasons: out.reasons, runMode: out.runMode };
 }
 
 export function parseRiskBasis(line) {
@@ -277,14 +298,24 @@ export function classifyRisk(basis, schema) {
   return core.classifyRisk(basis);
 }
 
+export function classifyRunMode(tier, schema) {
+  const map = schema && schema.runModes && schema.runModes.tierMap;
+  if (!map || typeof tier !== 'string' || !Object.prototype.hasOwnProperty.call(map, tier)) return 'full';
+  const mode = map[tier];
+  return mode === 'fast' || mode === 'full' ? mode : 'full';
+}
+
 export function classifyReviewDepth(basis, schema) {
   const risk = classifyRisk(basis, schema);
   const b = basis || parseRiskBasis('');
-  if (!schema) return { depth: 'deep', tier: risk.tier };
+  if (!schema) return { depth: 'deep', runMode: 'full', tier: risk.tier };
+  const runMode = classifyRunMode(risk.tier, schema);
+  if (runMode === 'fast') return { depth: 'N/A', runMode: 'fast', tier: risk.tier };
   const deep = schema.reviewDepths.deep;
-  if ((deep.crossModule && b.crossModule) || b.files >= deep.minFiles) return { depth: 'deep', tier: risk.tier };
-  if (risk.tier === 'ROUTINE') return { depth: 'light', tier: risk.tier };
-  return { depth: 'standard', tier: risk.tier };
+  if ((deep.crossModule && b.crossModule) || b.files >= deep.minFiles) return { depth: 'deep', runMode: 'full', tier: risk.tier };
+  const mini = schema.reviewDepths.mini;
+  if (b.valid && b.files <= mini.maxFiles && b.codeOrConfig === false) return { depth: 'mini', runMode: 'full', tier: risk.tier };
+  return { depth: 'standard', runMode: 'full', tier: risk.tier };
 }
 
 export function runtimePackName(platform, profile) {
@@ -298,7 +329,7 @@ export function runtimePackPath(platform, profile) {
 export function schemaSlots(schema) {
   const s = schema || loadGovernanceSchema(ROOT);
   return {
-    'schema.reviewDepths.light.maxFiles': String(s.reviewDepths.light.maxFiles),
+    'schema.reviewDepths.mini.maxFiles': String(s.reviewDepths.mini.maxFiles),
     'schema.reviewDepths.standard.minFiles': String(s.reviewDepths.standard.minFiles),
     'schema.reviewDepths.standard.maxFiles': String(s.reviewDepths.standard.maxFiles),
     'schema.reviewDepths.deep.minFiles': String(s.reviewDepths.deep.minFiles),

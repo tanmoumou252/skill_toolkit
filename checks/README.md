@@ -10,14 +10,14 @@
 ## 核心入口
 
 - 文档不变式扫描: `checks/run.mjs`
-- 产物生成与新鲜度闸: `checks/build-agents.mjs`（`node checks/build-agents.mjs --check` 只读校验 32 件产物与 spec/schema 一致；缺省不带 --check 时重生成产物）
+- 产物生成与新鲜度闸: `checks/build-agents.mjs`（`node checks/build-agents.mjs --check` 只读校验 33 件产物与 spec/schema 一致；缺省不带 --check 时重生成产物）
 - 多端差异清点（观测器，非执法闸）: `checks/platform-inventory.mjs`（可选 `--out <基础路径>` 定制报告名，仅接受工作区内相对路径）
 
 ## 消费/调用约定
 
 ```bash
 npm test --prefix checks          # 文档不变式 + 检测器自测（合成夹具驱动，不读磁盘）
-node checks/build-agents.mjs --check   # 32 件编译产物与 spec/schema 一致性校验（只读）
+node checks/build-agents.mjs --check   # 33 件编译产物与 spec/schema 一致性校验（只读）
 node checks/platform-inventory.mjs     # 四端差异清点，报告写受控计划产物目录（观测面，非执法闸）
 ```
 

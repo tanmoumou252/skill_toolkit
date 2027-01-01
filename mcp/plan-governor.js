@@ -493,7 +493,7 @@ function appendAuditRecord(record) {
         if (fs.statSync(AUDIT_LOG_FILE).size > AUDIT_ROTATE_MAX_BYTES) {
           try { fs.renameSync(AUDIT_LOG_FILE, AUDIT_LOG_FILE + '.1'); } catch { /* 轮转失败静默：旧归档保留、原文件继续追加 */ }
         }
-      } catch { /* stat 失败（文件尚不存在等）：本轮不检查 */ }
+      } catch { /* stat 失败（文件尚不存在等）：此次调用不检查 */ }
     }
     fs.appendFileSync(AUDIT_LOG_FILE, JSON.stringify(record) + '\n', 'utf8');
   } catch { /* 审计写入失败绝不中断主命令通道 */ }
@@ -1662,7 +1662,7 @@ function sandboxCopyInto(paths, destSubdir) {
     const dst = path.join(destRoot, path.basename(abs));
     const outDst = outRoot === destRoot ? dst : path.join(outRoot, path.basename(abs));
     try {
-      // 复制循环内 dst 祖先同检（入口扫描后的窗口漂移收口；ENOENT 段放行——将建目录）。
+      // 复制循环内 dst 祖先同检（对入口扫描到实际复制之间的窗口做二次校验兜底；ENOENT 段放行——将建目录）。
       //   末段（目标 basename）豁免"必须是目录"：fs.copyFileSync 本可普通文件覆盖普通文件，
       //   旧实现把既存普通文件 dst 判 not-dir 整条拒绝；末段仍拒绝符号链接与非普通类型冲突。
       const ancSegs = path.relative(VIRTUAL_DRIVE_DIR, dst).split(path.sep);
@@ -2176,7 +2176,7 @@ async function runVerifyOne({ rev, ref, workspace, verifyRoot, testExe, testArgs
 // RISK-TIER-CORE:BEGIN
 var AST_MOD_CACHE = null;
 function getAstModule() { if (AST_MOD_CACHE === null) AST_MOD_CACHE = require('./plan-governor-ast.cjs'); return AST_MOD_CACHE; }
-var deps = { routine: {"maxFiles":3,"codeOrConfig":false,"enforcementOrSecurity":false,"externalSideEffect":false,"crossModule":false}, mdParse: { get parseMarkdown() { return getAstModule().parseMarkdown; }, get splitTableCells() { return getAstModule().splitTableCells; } } };
+var deps = { routine: {"maxFiles":3,"codeOrConfig":false,"enforcementOrSecurity":false,"externalSideEffect":false,"crossModule":false}, runModes: {"key":"RUN_MODE","tierMap":{"ROUTINE":"fast","GOVERNED":"full"},"fast":{"shadowReview":false,"loadRuntimePack":false,"loadAst":false},"full":{"shadowReview":true,"loadRuntimePack":true,"loadAst":true}}, mdParse: { get parseMarkdown() { return getAstModule().parseMarkdown; }, get splitTableCells() { return getAstModule().splitTableCells; } } };
 const RISK_ROUTINE = deps.routine || { maxFiles: 3, codeOrConfig: false, enforcementOrSecurity: false, externalSideEffect: false, crossModule: false };
 // 唯一解析器注入（dev：checks/markdown-parse.cjs；MCP：生成器把同源解析器正文
 //   拼接进风险块并以 mdParse 注入）。deriveRiskTierFromPlan 只消费 IR。
@@ -2362,6 +2362,13 @@ function riskClassify(basis, schema) {
     && b.crossModule === r.crossModule;
   return ok ? { tier: 'ROUTINE', mismatch: false } : { tier: 'GOVERNED', mismatch: false };
 }
+// runMode 派生（单源：deps.runModes.tierMap，由 schema 注入；缺参/未命中一律 fail-closed 返回 full）。
+function riskRunMode(tier) {
+  const map = deps && deps.runModes && deps.runModes.tierMap;
+  if (!map || typeof tier !== 'string' || !Object.prototype.hasOwnProperty.call(map, tier)) return 'full';
+  const mode = map[tier];
+  return mode === 'fast' || mode === 'full' ? mode : 'full';
+}
 // 声明↔推导按位比对单源（正常路径与解析异常分支共用）：文件数或档位不同才算 mismatch；
 //   files>maxFiles 时布尔位为保守推导，如实声明的其它布尔位不应触发全等误拒。
 //   declared 为 null（缺省声明）不判冲突；声明形态非法时按 GOVERNED 档比对。
@@ -2413,7 +2420,7 @@ function deriveRiskTierFromPlan(planText) {
     const reasons = ['no-files-resolved', 'files-action-cell-unparsed'];
     if (unparsable) reasons.push('body-unparsable');
     if (issues.fence) reasons.push('unclosed-fence=1');
-    return { declared, basis, tier: 'GOVERNED', mismatch: riskMismatchAgainst(declared, basis, 'GOVERNED'), reasons };
+    return { declared, basis, tier: 'GOVERNED', mismatch: riskMismatchAgainst(declared, basis, 'GOVERNED'), reasons, runMode: riskRunMode('GOVERNED') };
   }
   let declared = null;
   let explicitInvalid = false;
@@ -2502,17 +2509,168 @@ function deriveRiskTierFromPlan(planText) {
         tier: 'GOVERNED',
         mismatch: riskMismatchAgainst(declared, basis, 'GOVERNED'),
         reasons,
+        runMode: riskRunMode('GOVERNED'),
       };
     }
     const basis = 'RISK_BASIS=0|是|否|是|否';
-    return { declared, basis, tier: 'GOVERNED', mismatch: riskMismatchAgainst(declared, basis, 'GOVERNED'), reasons };
+    return { declared, basis, tier: 'GOVERNED', mismatch: riskMismatchAgainst(declared, basis, 'GOVERNED'), reasons, runMode: riskRunMode('GOVERNED') };
   }
   const basis = riskDeriveBasis({ files: files.length, codeOrConfig, enforcementOrSecurity, externalSideEffect, crossModule });
   const cls = riskClassify(riskParseBasis(basis));
   const mismatch = riskMismatchAgainst(declared, basis, cls.tier);
-  return { declared, basis, tier: mismatch ? 'GOVERNED' : cls.tier, mismatch, reasons: [] };
+  return { declared, basis, tier: mismatch ? 'GOVERNED' : cls.tier, mismatch, reasons: [], runMode: riskRunMode(mismatch ? 'GOVERNED' : cls.tier) };
 }
 // RISK-TIER-CORE:END
+
+/* eslint-disable no-unused-vars */
+// ARTIFACT-SKELETONS:BEGIN
+// 骨架占位符（fail-closed）：未替换时在对应校验器下恒判保守档——
+//   RISK_BASIS 声明行 explicitInvalid→GOVERNED；判定值域外→语义闸退回。禁预填可通过默认值。
+const SKELETON_PLACEHOLDER = '__FILL__';
+// 路由表（顺序敏感：r2 形态先于基础形态，否则 -r2-shadow-plan.md 被 -shadow-plan.md 抢先）。
+//   入参双形态：写面闸 g.rel（.kilo/plans/ 下相对路径）与治理 schema artifactNames（含 .kilo/plans/ 前缀）
+//   同判；与 spec/governance-schema.json artifactNames 同源（parity selftest 对账）；lease 不入路由
+//   （write 面已在更早的 isLeaseArtifactRel 闸拒绝）。
+const ARTIFACT_ROUTES = [
+  { type: 'evidence', re: /^(?:\.kilo\/plans\/)?test-evidence\/.+-test-evidence\.md$/ },
+  { type: 'shadowDraft', re: /^(?:\.kilo\/plans\/)?review\/.+-shadow-draft\.md$/ },
+  { type: 'shadowR2', re: /^(?:\.kilo\/plans\/)?review\/.+-r2-shadow-plan\.md$/ },
+  { type: 'shadowR1', re: /^(?:\.kilo\/plans\/)?review\/.+-shadow-plan\.md$/ },
+  { type: 'prR2', re: /^(?:\.kilo\/plans\/)?pr-review\/.+-r2-pr-review\.md$/ },
+  { type: 'prR1', re: /^(?:\.kilo\/plans\/)?pr-review\/.+-pr-review\.md$/ },
+  { type: 'plan', re: /^(?:\.kilo\/plans\/)?\d{8,14}-[^/]*\.md$/ },
+];
+function artifactTypeForRel(rel) {
+  const s = String(rel || '').replace(/\\/g, '/');
+  if (/\.lease\.md$/.test(s)) return null;
+  for (const r of ARTIFACT_ROUTES) if (r.re.test(s)) return r.type;
+  return null;
+}
+// 影子复审报告骨架（plan-reviewer 角色无条件必需机读行；REWORK=/REPLACEMENT_PASS= 条件行不预填）。
+const SHADOW_REPORT_SKELETON = [
+  '# 计划复审报告（影子对账）：__FILL__',
+  '',
+  'VERDICT: __FILL__',
+  'ATTACKS=__FILL__',
+  'PENETRATIONS=__FILL__',
+  'SHADOW_PASS=__FILL__',
+  'LEDGER_SCAN=__FILL__',
+  'LEDGER_RECEIPT=__FILL__',
+  '',
+  '【第一部分：独立影子实现计划全文】',
+  '',
+  '__FILL__',
+  '',
+  '【第二部分：双卷镜像差集对账表】',
+  '',
+  '__FILL__',
+  '',
+  '【第三部分：盘面事实与命令复跑核验表】',
+  '',
+  '__FILL__',
+].join('\n');
+// PR 复审报告骨架（pr-reviewer 角色无条件必需机读行；REWORK= 仅 NO-GO、REPLACEMENT_PASS= 条件行不预填）。
+const PR_REPORT_SKELETON = [
+  '# PR 复审报告：__FILL__',
+  '',
+  'VERDICT: __FILL__',
+  'TRUTH_PASS=__FILL__',
+  'SEMANTIC_PASS=__FILL__',
+  'LEDGER_SCAN=__FILL__',
+  'LEDGER_RECEIPT=__FILL__',
+  '',
+  '## 结论与 E 清单',
+  '',
+  '__FILL__',
+].join('\n');
+const SKELETONS = {
+  plan: [
+    '# 计划：__FILL__',
+    '',
+    '> **状态：** 待审批',
+    '> **授权门槛声明（逐字）：** 本计划文件本身不等于执行授权；计划审批、执行授权、Git 集成始终是三个独立闸门。',
+    '> **创建时间：** __FILL__',
+    '> **复审轮次：** r1（待派发）',
+    'RISK_BASIS=__FILL__|否|否|否|否',
+    'RISK_TIER=GOVERNED',
+    '',
+    '## Goal',
+    '',
+    '__FILL__',
+    '',
+    '## Files',
+    '',
+    '| 动作 | 文件 |',
+    '| --- | --- |',
+    '',
+    '## 行为契约',
+    '',
+    '__FILL__',
+    '',
+    '## 步骤',
+    '',
+    '__FILL__',
+    '',
+    '## 明确不纳入的事项',
+    '',
+    '__FILL__',
+    '',
+    '## 成功标准',
+    '',
+    '__FILL__',
+    '',
+    '## 未验证假设',
+    '',
+    '__FILL__',
+    '',
+    '## 已运行核实清单',
+    '',
+    '__FILL__',
+  ].join('\n'),
+  evidence: [
+    '# 证据日志：__FILL__',
+    '',
+    '## 已运行核实清单',
+    '',
+    '__FILL__',
+    '',
+    'STEP_EXECUTION_BEGIN',
+    'STEP_ID=__FILL__ status=__FILL__ evidence=__FILL__ test_exit=__FILL__',
+    'STEP_EXECUTION_END',
+  ].join('\n'),
+  shadowDraft: [
+    '# 影子实现计划草稿：__FILL__',
+    '',
+    '【影子实现计划】',
+    '',
+    '## Goal',
+    '',
+    '__FILL__',
+    '',
+    '## Files',
+    '',
+    '| 动作 | 文件 |',
+    '| --- | --- |',
+    '',
+    '## 步骤',
+    '',
+    '__FILL__',
+  ].join('\n'),
+  shadowR1: SHADOW_REPORT_SKELETON,
+  shadowR2: SHADOW_REPORT_SKELETON,
+  prR1: PR_REPORT_SKELETON,
+  prR2: PR_REPORT_SKELETON,
+};
+function artifactSkeletonFor(type) {
+  return Object.prototype.hasOwnProperty.call(SKELETONS, type) ? SKELETONS[type] : null;
+}
+function artifactSkeletonWithSentinel(type, sentinelId) {
+  const body = artifactSkeletonFor(type);
+  if (body === null) return null;
+  return body + '\n' + '<!-- LANDER:CONTINUE:' + String(sentinelId || '') + ' -->' + '\n';
+}
+// ARTIFACT-SKELETONS:END
+/* eslint-enable no-unused-vars */
 
 // —— 快速路径风险推导（derive_risk_tier 快速通道；零 AST、零全文解析）——
 // 信任边界（fail-closed）：仅当计划头（首个 `## ` 标题前）声明唯一合法 RISK_BASIS 且分类
@@ -2609,7 +2767,7 @@ function deriveRiskTierFast(planText) {
   if (crossModule) return null;
   const basis = riskDeriveBasis({ files: paths.length, codeOrConfig: false, enforcementOrSecurity: false, externalSideEffect: false, crossModule: false });
   if (basis !== 'RISK_BASIS=' + declared) return null;
-  return { declared, basis, tier: 'ROUTINE', mismatch: false, reasons: [] };
+  return { declared, basis, tier: 'ROUTINE', mismatch: false, reasons: [], runMode: 'fast' };
 }
 
 // —— validate_report_semantics：报告值语义裁决（只读、零副作用）——
@@ -2847,6 +3005,46 @@ function reportSemChainScan(root, chainBase) {
   return { findings, diagnostics: [], notes };
 }
 // 主入口（只读、零副作用）：入参校验 fail-closed（throw → 处理器 isError）；期望值单源＝契约锚。
+// —— 写后咨询回执（advisory；只咨询不拒写）＋报告必需行字段表单源 ——
+const REPORT_CONTRACT_REQUIRED_FIELDS = {
+  'plan-reviewer': ['VERDICT:', 'ATTACKS=', 'PENETRATIONS=', 'SHADOW_PASS=', 'LEDGER_SCAN=', 'LEDGER_RECEIPT='],
+  'pr-reviewer': ['VERDICT:', 'TRUTH_PASS=', 'SEMANTIC_PASS=', 'LEDGER_SCAN=', 'LEDGER_RECEIPT='],
+  'plan-writer': [],
+  'execution': [],
+};
+const REPORT_CONTRACT_FIELD_VALUE_OK = {
+  'VERDICT:': (v) => /^(?:GO|NO-GO|ESCALATE_TO_HUMAN)$/.test(v),
+  'ATTACKS=': (v) => /^\d+$/.test(v),
+  'PENETRATIONS=': (v) => /^\d+$/.test(v),
+  'SHADOW_PASS=': (v) => v === 'done' || /^partial:\S+$/.test(v),
+  'TRUTH_PASS=': (v) => v === 'done' || /^partial:\S+$/.test(v),
+  'SEMANTIC_PASS=': (v) => v === 'done' || /^partial:\S+$/.test(v),
+  'LEDGER_SCAN=': (v) => /^\d+$/.test(v),
+  'LEDGER_RECEIPT=': (v) => v.length > 0,
+};
+function buildWriteAdvisory(rel, text) {
+  try {
+    const type = artifactTypeForRel(rel);
+    if (type === 'plan') {
+      const r = deriveRiskTierFromPlan(String(text || ''));
+      return '\n[advisory risk] tier=' + r.tier + ' mismatch=' + r.mismatch + ' basis=' + r.basis + ' reasons=' + JSON.stringify(r.reasons);
+    }
+    if (type === 'shadowR1' || type === 'shadowR2' || type === 'prR1' || type === 'prR2') {
+      const role = (type === 'shadowR1' || type === 'shadowR2') ? 'plan-reviewer' : 'pr-reviewer';
+      const required = REPORT_CONTRACT_REQUIRED_FIELDS[role];
+      const view = reportSemLineView(String(text || ''));
+      const lines = view.flatMap((e) => e.bare === null ? [] : [e.bare]);
+      const missing = required.filter((f) => {
+        const at = lines.reduce((last, l, i) => (l.startsWith(f) ? i : last), -1);
+        return !(at >= 0 && REPORT_CONTRACT_FIELD_VALUE_OK[f](lines[at].slice(f.length).trim()));
+      });
+      return '\n[advisory contract ' + role + '] missing=' + JSON.stringify(missing);
+    }
+    return '';
+  } catch (e) {
+    return '\n[advisory-unavailable] ' + String((e && e.message) || e);
+  }
+}
 function validateReportSemantics(opts) {
   const o = opts || {};
   const role = o.role;
@@ -3146,7 +3344,7 @@ function startServer() {
             },
             {
               name: 'derive_risk_tier',
-              description: `【风险档位推导·只读、零副作用】RISK_BASIS 的安装态机器消费入口（反纸面闭环：档位判定必须锚在本工具输出上，dev 态等价实现 checks/governance-schema.mjs deriveRiskBasisFromPlan，一致性由 checks/risk-tier-parity-selftest.mjs 常驻对账）。输入计划全文，从 Files 表确定性推导档位：输出 { declared, basis, tier, mismatch, reasons }——declared=计划头 RISK_BASIS 声明（缺省 null）；basis=推导基线行；tier=ROUTINE|GOVERNED（缺参/冲突/无文件/解析失败一律 GOVERNED，只升不降）；mismatch=声明与推导冲突（true 即 RISK_TIER_MISMATCH）。消费时机：plan-reviewer/pr-reviewer 定档第一步必调，plan-writer 起草期同源推导；pack 加载、13 项核查、报告字段契约深度均锚在 tier 上。`,
+              description: `【风险档位推导·只读、零副作用】RISK_BASIS 的安装态机器消费入口（反纸面闭环：档位判定必须锚在本工具输出上，dev 态等价实现 checks/governance-schema.mjs deriveRiskBasisFromPlan，一致性由 checks/risk-tier-parity-selftest.mjs 常驻对账）。输入计划全文，从 Files 表确定性推导档位：输出 { declared, basis, tier, mismatch, reasons, runMode }——declared=计划头 RISK_BASIS 声明（缺省 null）；basis=推导基线行；tier=ROUTINE|GOVERNED（缺参/冲突/无文件/解析失败一律 GOVERNED，只升不降）；mismatch=声明与推导冲突（true 即 RISK_TIER_MISMATCH）；runMode=ROUTINE⇒fast、GOVERNED⇒full（缺参/冲突一律 full，只升不降）。消费时机：plan-reviewer/pr-reviewer 定档第一步必调，plan-writer 起草期同源推导；pack 加载、13 项核查、报告字段契约深度均锚在 tier 上。`,
               inputSchema: {
                 type: 'object',
                 properties: {
@@ -3472,7 +3670,7 @@ function startServer() {
           return dequote(masked === null ? low : masked).replace(/\s*\d?>&\d/g, ' ').trim();
         };
         const isTestRunnerCmd = splitTopLevelPipe(rawCmd).some((s) => testRunnerOf(testSegView(s)));
-        // stdin EOF 收口：exec() 默认子进程 stdin 是未关闭管道；读 stdin 的命令（裸 git shortlog /
+        // stdin EOF 处理：exec() 默认子进程 stdin 是未关闭管道；读 stdin 的命令（裸 git shortlog /
         //   cat / rg 无路径形态等）会一路阻塞至 timeout 被强杀（实测烧满 timeoutSeconds，且回执
         //   是普通 result 无 isError——「只慢不红」）。立即 end() 造即时 EOF；EPIPE 防护兜住子进程
         //   极快退出。命令内部管道/重定向由 shell 子进程自行处理，不依赖父进程 stdin，故零功能回归。
@@ -3688,6 +3886,23 @@ function startServer() {
           try { if (fs.lstatSync(target).isSymbolicLink()) throw new Error('目标文件为符号链接，禁止写入'); } catch (e) { if (e.code !== 'ENOENT') throw e; }
           const bindErr = scopedBindingError(g, { _meta: _m }, args, WRITE_MODE);
           if (bindErr) throw new Error(bindErr);
+          // —— 骨架注入（createOnly 新建·产物类型路由）：机读行形态由工具供给 ——
+          let writeContent = content;
+          let injectedArtifact = null;
+          let injectedSentinelId = null;
+          if (args.createOnly === true) {
+            const artifactType = artifactTypeForRel(g.rel);
+            if (artifactType !== null) {
+              if (content.trim() !== '') {
+                releaseLock();
+                send({ jsonrpc: '2.0', id, result: { isError: true, content: [{ type: 'text', text: '[artifact-skeleton-injection] 该产物类型（' + artifactType + '）由工具注入骨架：请以空 content 调用 createOnly=true 得骨架（机读行占位符＋哨兵），再用 append_scoped_file/edit_scoped_file 填充。调用方正文未写入。' }] } });
+                return;
+              }
+              injectedSentinelId = 'createonly-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 8);
+              injectedArtifact = artifactType;
+              writeContent = artifactSkeletonWithSentinel(artifactType, injectedSentinelId);
+            }
+          }
           if (args.createOnly === true) {
             let exists = false;
             try { fs.lstatSync(target); exists = true; } catch (e) { if (e.code !== 'ENOENT') throw e; }
@@ -3711,7 +3926,7 @@ function startServer() {
           // 权限口径：createOnly 新建按默认权限独占创建（O_EXCL 为线性化点，失败仅清理本次创建的目标）；
           //   普通 overwrite 走同目录 temp+rename 并保留既有权限位——旧目标在 rename 成功前绝不截断。
           if (args.createOnly === true) {
-            writeExclusivePath(target, content);
+            writeExclusivePath(target, writeContent);
           } else {
             let existingMode = null;
             try { existingMode = fs.lstatSync(target).mode & 0o7777; } catch (e) { if (e.code !== 'ENOENT') throw e; }
@@ -3726,7 +3941,7 @@ function startServer() {
             allowed: true,
             gateType: 'scoped-write',
             reason: path.relative(WORKSPACE, target),
-            bytes: Buffer.byteLength(content, 'utf8'),
+            bytes: Buffer.byteLength(writeContent, 'utf8'),
             timestamp: new Date().toISOString(),
             durationMs: 0,
           });
@@ -3748,13 +3963,13 @@ function startServer() {
               allowed: true,
               gateType: 'scoped-write',
               reason: path.relative(WORKSPACE, target),
-              bytes: Buffer.byteLength(content, 'utf8'),
+              bytes: Buffer.byteLength(writeContent, 'utf8'),
               timestamp: new Date().toISOString(),
               durationMs: 0,
               releaseStatus: writeRelease,
             });
           }
-          send({ jsonrpc: '2.0', id, result: { content: [{ type: 'text', text: '已写入 ' + path.relative(WORKSPACE, target) + '（' + Buffer.byteLength(content, 'utf8') + ' 字节）' }] } });
+          send({ jsonrpc: '2.0', id, result: { content: [{ type: 'text', text: '已写入 ' + path.relative(WORKSPACE, target) + '（' + Buffer.byteLength(writeContent, 'utf8') + ' 字节）' + (injectedArtifact ? '；已注入 ' + injectedArtifact + ' 骨架（哨兵标识 ' + injectedSentinelId + '）' : '') + buildWriteAdvisory(g.rel, writeContent) }] } });
         } catch (err) {
           appendAuditRecord({
             event: 'scoped_write',
@@ -4023,7 +4238,7 @@ function startServer() {
           //   write_scoped_file 成功路同型；renameSync 已落盘、锁可即刻释放，终末
           //   releaseLock() 保留作异常汇合点（成功路此处 lockFd 已置空，终末为幂等 no-op）。
           releaseLock();
-          send({ jsonrpc: '2.0', id, result: { content: [{ type: 'text', text: '已编辑 ' + path.relative(WORKSPACE, g.target) + '（' + Buffer.byteLength(text, 'utf8') + ' → ' + Buffer.byteLength(result, 'utf8') + ' 字节，matched=' + actual + '）' }] } });
+          send({ jsonrpc: '2.0', id, result: { content: [{ type: 'text', text: '已编辑 ' + path.relative(WORKSPACE, g.target) + '（' + Buffer.byteLength(text, 'utf8') + ' → ' + Buffer.byteLength(result, 'utf8') + ' 字节，matched=' + actual + '）' + buildWriteAdvisory(path.relative(WORKSPACE, g.target), result) }] } });
         } catch (err) {
           appendAuditRecord({
             event: 'scoped_write',
@@ -4333,12 +4548,7 @@ function startServer() {
         const semView = reportSemLineView(text);
         const lines = semView.flatMap((e) => e.bare === null ? [] : [e.bare]);
         const unclosedFence = semView.unclosedFence > 0;
-        const REQUIRED_FIELDS = {
-          'plan-reviewer': ['VERDICT:', 'ATTACKS=', 'PENETRATIONS=', 'SHADOW_PASS=', 'LEDGER_SCAN=', 'LEDGER_RECEIPT='],
-          'pr-reviewer': ['VERDICT:', 'TRUTH_PASS=', 'SEMANTIC_PASS=', 'LEDGER_SCAN=', 'LEDGER_RECEIPT='],
-          'plan-writer': [],
-          'execution': [],
-        };
+        const REQUIRED_FIELDS = REPORT_CONTRACT_REQUIRED_FIELDS;
         const notes = [];
         const isLocalReport = lines.some((l) => l === 'LOCAL_GO' || l === 'LOCAL_NO-GO');
         const hasFinalDecision = Object.keys(REQUIRED_FIELDS).some((r) => REQUIRED_FIELDS[r].some((field) => lines.some((l) => l.startsWith(field))));
@@ -4353,16 +4563,7 @@ function startServer() {
         const present = [];
         // 必需判定字段须有合法生效值才算在场：`- VERDICT: INVALID` 等列表勘误行剥符后
         //   仅前缀命中不算——非法值既不满足在场契约，语义侧又不报值域外，双闸同放行是漏检面。
-        const FIELD_VALUE_OK = {
-          'VERDICT:': (v) => /^(?:GO|NO-GO|ESCALATE_TO_HUMAN)$/.test(v),
-          'ATTACKS=': (v) => /^\d+$/.test(v),
-          'PENETRATIONS=': (v) => /^\d+$/.test(v),
-          'SHADOW_PASS=': (v) => v === 'done' || /^partial:\S+$/.test(v),
-          'TRUTH_PASS=': (v) => v === 'done' || /^partial:\S+$/.test(v),
-          'SEMANTIC_PASS=': (v) => v === 'done' || /^partial:\S+$/.test(v),
-          'LEDGER_SCAN=': (v) => /^\d+$/.test(v),
-          'LEDGER_RECEIPT=': (v) => v.length > 0,
-        };
+        const FIELD_VALUE_OK = REPORT_CONTRACT_FIELD_VALUE_OK;
         for (const field of REQUIRED_FIELDS[role]) {
           const at = lines.reduce((last, l, i) => (l.startsWith(field) ? i : last), -1);
           const ok = at >= 0 && FIELD_VALUE_OK[field](lines[at].slice(field.length).trim());
@@ -4543,7 +4744,8 @@ function startServer() {
           appendAuditRecord({ event: 'scoped_append', command: null, role: ROLE, workspace: WORKSPACE, sessionId: null, allowed: true, gateType: 'scoped-write', reason: g.rel + ':' + mode, bytes: Buffer.byteLength(content, 'utf8'), timestamp: new Date().toISOString(), durationMs: 0 });
           const ar = releaseLock();
           if (ar && !ar.released && ar.error !== 'NO_FD') appendAuditRecord({ event: 'scoped_append', command: null, role: ROLE, workspace: WORKSPACE, sessionId: null, allowed: true, gateType: 'scoped-write', reason: g.rel, bytes: 0, timestamp: new Date().toISOString(), durationMs: 0, releaseStatus: ar });
-          send({ jsonrpc: '2.0', id, result: { content: [{ type: 'text', text: JSON.stringify(Object.assign({ ok: true, mode, bytes: Buffer.byteLength(next, 'utf8'), file: g.rel }, historyWarning ? { historyWarning: true } : {})) }] } });
+          const appendAdvisory = buildWriteAdvisory(g.rel, next);
+          send({ jsonrpc: '2.0', id, result: { content: [{ type: 'text', text: JSON.stringify(Object.assign({ ok: true, mode, bytes: Buffer.byteLength(next, 'utf8'), file: g.rel }, historyWarning ? { historyWarning: true } : {}, appendAdvisory ? { advisory: appendAdvisory.trim() } : {})) }] } });
         } catch (err) {
           const early = releaseLock();
           appendAuditRecord({ event: 'scoped_append', command: null, role: ROLE, workspace: WORKSPACE, sessionId: null, allowed: false, gateType: 'scoped-write', reason: err.message, timestamp: new Date().toISOString(), durationMs: 0 });
@@ -5523,7 +5725,7 @@ function sandboxExec(command, opts) {
     const sandboxShell = shellInfo.shell;
     const sandboxShellDisplay = shellInfo.displayShell;
 
-    // stdin EOF 收口：与 exec_guarded_command 同源修复（exec() 子进程 stdin 未关闭管道，
+    // stdin EOF 处理（与 exec_guarded_command 的 stdin 处理共享同一实现约定）：exec() 子进程 stdin 未关闭管道，
     //   读 stdin 的命令烧满 timeout）。立即 end() 造即时 EOF；EPIPE 防护兜住极快退出。
     const sandboxChild = exec(command, {
       cwd: targetCwd,

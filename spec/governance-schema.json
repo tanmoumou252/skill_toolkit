@@ -8,15 +8,21 @@
     "fallbackTier": "GOVERNED"
   },
   "reviewDepths": {
-    "light": { "maxFiles": 3, "docsOnly": true },
+    "mini": { "maxFiles": 3, "docsOnly": true },
     "standard": { "minFiles": 4, "maxFiles": 10 },
     "deep": { "minFiles": 11, "crossModule": true }
   },
+  "runModes": {
+    "key": "RUN_MODE",
+    "tierMap": { "ROUTINE": "fast", "GOVERNED": "full" },
+    "fast": { "shadowReview": false, "loadRuntimePack": false, "loadAst": false },
+    "full": { "shadowReview": true, "loadRuntimePack": true, "loadAst": true }
+  },
   "runtimeProfiles": {
-    "execution": { "bootstrapMaxNonWhitespace": 2650, "productMaxBytes": 8000, "packMaxBytes": 22000, "alwaysOnTokens": [], "checklistCount": 13 },
-    "plan-writer": { "bootstrapMaxNonWhitespace": 2000, "productMaxBytes": 8000, "packMaxBytes": 40800, "alwaysOnTokens": ["报告路径："], "checklistCount": 13 },
-    "plan-reviewer": { "bootstrapMaxNonWhitespace": 2000, "productMaxBytes": 8000, "packMaxBytes": 35000, "alwaysOnTokens": ["报告路径："], "checklistCount": 13 },
-    "pr-reviewer": { "bootstrapMaxNonWhitespace": 2000, "productMaxBytes": 8000, "packMaxBytes": 33200, "alwaysOnTokens": ["报告路径："], "checklistCount": 12 }
+    "execution": { "bootstrapMaxNonWhitespace": 3400, "productMaxBytes": 13000, "packMaxBytes": 22000, "alwaysOnTokens": [], "checklistCount": 13 },
+    "plan-writer": { "bootstrapMaxNonWhitespace": 2250, "productMaxBytes": 8000, "packMaxBytes": 42000, "alwaysOnTokens": ["报告路径："], "checklistCount": 13 },
+    "plan-reviewer": { "bootstrapMaxNonWhitespace": 2250, "productMaxBytes": 8000, "packMaxBytes": 35000, "alwaysOnTokens": ["报告路径："], "checklistCount": 13 },
+    "pr-reviewer": { "bootstrapMaxNonWhitespace": 2250, "productMaxBytes": 8000, "packMaxBytes": 33200, "alwaysOnTokens": ["报告路径："], "checklistCount": 12 }
   },
   "platformLoaders": {
     "kilocode": "调用 skill 工具加载 RUNTIME_PACK frontmatter.name",
@@ -138,7 +144,9 @@
             "ROUTINE_LOAD_PACK=no",
             "GOVERNED_LOAD_PACK=yes",
             "不加载 runtime pack",
-            "档位放宽不豁免核查面"
+            "档位放宽不豁免核查面",
+            "RUN_MODE=fast",
+            "RUN_MODE=full"
           ],
           "msg": "generated runtime entries must declare ROUTINE fast pack loading and GOVERNED pack loading"
         }

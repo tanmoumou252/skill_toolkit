@@ -379,7 +379,7 @@ function scanLedgerCore(options) {
   //   静默出具零命中回执；git ls-files -u 非空即拒扫，与 @@@ 检测同族口径、先于一切差面采集。
   const unmergedOut = asText(git(['ls-files', '-u', ...scopeArgs]).stdout);
   if (unmergedOut.trim() !== '') throw new Error('ledger-diff-unmerged-conflict: 索引存在未解决合并冲突（git ls-files -u 非空），请先解决并暂存冲突后重扫');
-  // baseRef 解析三道收口：--verify --end-of-options 阻断旗标注入面；解析结果仅 40-64 位
+  // baseRef 解析三道防线：--verify --end-of-options 阻断旗标注入面；解析结果仅 40-64 位
   //   十六进制 OID 才入差面（ref 名/路径回显等形态一律拒——baseArgs 会进后续 diff 参数面）。
   let baseRefResolved = '';
   if (params.baseRef) {

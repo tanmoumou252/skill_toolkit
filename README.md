@@ -10,7 +10,7 @@ Windows 平台 AI 编程的技能规程、代理流水线与受控 MCP 终端集
 
 ## 编译产物（重要）
 
-四端共 32 件生成产物（16 件平台入口：4×AGENTS.md + 12×agents；16 件按需 runtime packs）由 `node checks/build-agents.mjs` 从 `spec/blocks/`、`spec/platform/*/manifest.json` 与 `spec/governance-schema.json` 生成，头部带 `<!-- GENERATED from spec@<hash> -->` 版本戳，手改会被新鲜度闸（`node checks/build-agents.mjs --check`）判红。修改入口在 `spec/`，改完重生成。
+四端共 33 件生成产物（17 件平台入口：4×AGENTS.md + 13×agents（OpenChamber 含 build 主代理）；16 件按需 runtime packs）由 `node checks/build-agents.mjs` 从 `spec/blocks/`、`spec/platform/*/manifest.json` 与 `spec/governance-schema.json` 生成，头部带 `<!-- GENERATED from spec@<hash> -->` 版本戳，手改会被新鲜度闸（`node checks/build-agents.mjs --check`）判红。修改入口在 `spec/`，改完重生成。
 <!-- PRODUCTS-STRIP:END -->
 
 <!-- PRODUCTS-STRIP:BEGIN -->

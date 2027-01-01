@@ -12,6 +12,7 @@ export const MCP_BATCH_KEYS = [
   'test:ledger',
   'test:surface',
   'test:report-semantics',
+  'test:skeleton-injection',
 ];
 
 export const MCP_PRIORITY = [
@@ -22,6 +23,7 @@ export const MCP_PRIORITY = [
   'tests/lease-surface-lock-selftest.mjs',
   'tests/whitelist-audit.mjs',
   'tests/report-semantics-selftest.mjs',
+  'tests/artifact-skeleton-injection-selftest.mjs',
 ];
 
 const isMain = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);

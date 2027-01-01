@@ -24,7 +24,7 @@
 
 ### 3. 生成态：由开发态编译出的产物
 
-- 四端共 32 件：16 件平台入口（4×`AGENTS.md` + 12×`agents/*.md`）+ 16 件 runtime packs。
+- 四端共 33 件：17 件平台入口（4×`AGENTS.md` + 13×`agents/*.md`）+ 16 件 runtime packs（OpenChamber 的 `agents/build.md` 无独立 pack，复用 execution pack）。
 - 头部标记 `<!-- GENERATED from spec@<hash>; do not edit -->`。
 - 由 `node checks/build-agents.mjs` 从 `spec/` 生成，`node checks/build-agents.mjs --check` 验新鲜度。
 

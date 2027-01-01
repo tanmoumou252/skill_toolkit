@@ -10365,6 +10365,8 @@ function scanSourceStates(lines, literal, commentBlind) {
     const inlines = [];
     let cursor = cursor0;
     let textStart = cursor0;
+    // 行内最后一个 `>` 的位置：候选 `<` 已越过它时标签正则不可能匹配，先行短路。
+    const lastGt = line.lastIndexOf('>');
     const emitText = (upto) => {
       if (upto > textStart) inlines.push({ type: 'Text', value: line.slice(textStart, upto) });
       textStart = upto;
@@ -10399,6 +10401,7 @@ function scanSourceStates(lines, literal, commentBlind) {
         if (!commentBlind && line.startsWith('<!--', k)) break;
         // 反斜杠转义的 `<` 是字面量，不作标签；跳过继续找下一个 `<`。
         if (isEscaped(line, k)) { nextLt = line.indexOf('<', k + 1); continue; }
+        if (k > lastGt) break;
         HTML_TAG_RE.lastIndex = k;
         const m = HTML_TAG_RE.exec(line);
         if (m) { tagAt = k; tagRaw = m[0]; }

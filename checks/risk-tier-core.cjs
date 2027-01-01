@@ -185,6 +185,13 @@ function riskClassify(basis, schema) {
     && b.crossModule === r.crossModule;
   return ok ? { tier: 'ROUTINE', mismatch: false } : { tier: 'GOVERNED', mismatch: false };
 }
+// runMode 派生（单源：deps.runModes.tierMap，由 schema 注入；缺参/未命中一律 fail-closed 返回 full）。
+function riskRunMode(tier) {
+  const map = deps && deps.runModes && deps.runModes.tierMap;
+  if (!map || typeof tier !== 'string' || !Object.prototype.hasOwnProperty.call(map, tier)) return 'full';
+  const mode = map[tier];
+  return mode === 'fast' || mode === 'full' ? mode : 'full';
+}
 // 声明↔推导按位比对单源（正常路径与解析异常分支共用）：文件数或档位不同才算 mismatch；
 //   files>maxFiles 时布尔位为保守推导，如实声明的其它布尔位不应触发全等误拒。
 //   declared 为 null（缺省声明）不判冲突；声明形态非法时按 GOVERNED 档比对。
@@ -236,7 +243,7 @@ function deriveRiskTierFromPlan(planText) {
     const reasons = ['no-files-resolved', 'files-action-cell-unparsed'];
     if (unparsable) reasons.push('body-unparsable');
     if (issues.fence) reasons.push('unclosed-fence=1');
-    return { declared, basis, tier: 'GOVERNED', mismatch: riskMismatchAgainst(declared, basis, 'GOVERNED'), reasons };
+    return { declared, basis, tier: 'GOVERNED', mismatch: riskMismatchAgainst(declared, basis, 'GOVERNED'), reasons, runMode: riskRunMode('GOVERNED') };
   }
   let declared = null;
   let explicitInvalid = false;
@@ -325,16 +332,17 @@ function deriveRiskTierFromPlan(planText) {
         tier: 'GOVERNED',
         mismatch: riskMismatchAgainst(declared, basis, 'GOVERNED'),
         reasons,
+        runMode: riskRunMode('GOVERNED'),
       };
     }
     const basis = 'RISK_BASIS=0|是|否|是|否';
-    return { declared, basis, tier: 'GOVERNED', mismatch: riskMismatchAgainst(declared, basis, 'GOVERNED'), reasons };
+    return { declared, basis, tier: 'GOVERNED', mismatch: riskMismatchAgainst(declared, basis, 'GOVERNED'), reasons, runMode: riskRunMode('GOVERNED') };
   }
   const basis = riskDeriveBasis({ files: files.length, codeOrConfig, enforcementOrSecurity, externalSideEffect, crossModule });
   const cls = riskClassify(riskParseBasis(basis));
   const mismatch = riskMismatchAgainst(declared, basis, cls.tier);
-  return { declared, basis, tier: mismatch ? 'GOVERNED' : cls.tier, mismatch, reasons: [] };
+  return { declared, basis, tier: mismatch ? 'GOVERNED' : cls.tier, mismatch, reasons: [], runMode: riskRunMode(mismatch ? 'GOVERNED' : cls.tier) };
 }
-return { deriveRiskTierFromPlan, irIsDeclarationRowShape, deriveRiskBasis: riskDeriveBasis, parseRiskBasis: riskParseBasis, classifyRisk: riskClassify, riskFencePairs, riskUnclosedMask, riskParseIssues, riskMaskComments, riskVisibleText, riskVisibleLines, riskBodyUnparsable, riskIsCodePath, riskNormalizePath, riskFenceLineMatch, riskFenceCloses, riskGrammar: { ACTION_RE, HEADER_CELL_RE, SEP_CELL_RE }, RISK_ROUTINE, RISK_DOC_EXT_RE, RISK_PURE_DOC_BASENAMES, RISK_NO_SIDE_EFFECT_RE, RISK_BASIS_LINE_RE, RISK_ENFORCEMENT_RE, RISK_FILES_HEADING_RE, RISK_FILES_LIKE_RE };
+return { deriveRiskTierFromPlan, riskRunMode, irIsDeclarationRowShape, deriveRiskBasis: riskDeriveBasis, parseRiskBasis: riskParseBasis, classifyRisk: riskClassify, riskFencePairs, riskUnclosedMask, riskParseIssues, riskMaskComments, riskVisibleText, riskVisibleLines, riskBodyUnparsable, riskIsCodePath, riskNormalizePath, riskFenceLineMatch, riskFenceCloses, riskGrammar: { ACTION_RE, HEADER_CELL_RE, SEP_CELL_RE }, RISK_ROUTINE, RISK_DOC_EXT_RE, RISK_PURE_DOC_BASENAMES, RISK_NO_SIDE_EFFECT_RE, RISK_BASIS_LINE_RE, RISK_ENFORCEMENT_RE, RISK_FILES_HEADING_RE, RISK_FILES_LIKE_RE };
 };
 // RISK-TIER-CORE:END

@@ -1,5 +1,5 @@
 // checks/branch-parity.mjs — 二象漂移对账闸（dev 生成器支 vs products 产物支）。
-// 逐路径比 blob：生成 32 件 + 21 badges + MCP 运行时 + 手写 skills + .github/scripts(5) 要求逐字节相同；
+// 逐路径比 blob：生成 33 件（含 openchamber/agents/build.md）+ 21 badges + MCP 运行时 + 手写 skills + .github/scripts(5) 要求逐字节相同；
 // 允许差异白名单仅 .gitignore（bootstrap 落位）；README/根AGENTS/mcp-README/.coderabbit.yaml 为投影派生件（比对经同源派生函数）；
 // products 支禁带生成器专用面（checks/spec/mcp/tests/dev-only 工作流与脚本）。
 // 纯函数式（吃 root 目录字符串，不假设仓库根），故 selftest 可用合成两分支夹具驱动。
@@ -38,7 +38,7 @@ export const CODERABBIT_DELIVERABLE_SAMPLES = [
   'kilocode/AGENTS.md', 'kilocode/README.md', 'kilocode/agents/plan-writer-sp.md',
   'codebuddy/AGENTS.md', 'codebuddy/README.md', 'codebuddy/agents/plan-writer-sp.md',
   'zcode/AGENTS.md', 'zcode/README.md', 'zcode/agents/plan-writer-sp.md',
-  'openchamber/AGENTS.md', 'openchamber/README.md', 'openchamber/agents/plan-writer-sp.md',
+  'openchamber/AGENTS.md', 'openchamber/README.md', 'openchamber/agents/build.md', 'openchamber/agents/plan-writer-sp.md',
   'skills/runtime-kilocode-execution-governance/SKILL.md',
   'skills/runtime-codebuddy-execution-governance/SKILL.md',
   'skills/runtime-zcode-execution-governance/SKILL.md',
@@ -252,11 +252,10 @@ function parseInlineStrings(value) {
 
 // CodeRabbit 配置版本特征键探测（fail-open 闸辅助）：V3 形态的路径过滤在
 //   reviews.behavior.path_filters（或由顶层 version 键声明）。本解析器仅认 V2 面
-//   reviews.path_filters——V3 形态下 parseCoderabbitListSection 返回空数组 []（而非 null），
-//   旧逻辑当「无过滤规则」静默放行。无法可靠判定完整 V3 schema，故按显式拒绝口径收口：
-//   配置含 V3 特征键（reviews 直接子键 behavior，或顶层 version 声明键）即返回特征名，
-//   调用方显式拒收；V2 现状解析零变化。行级词法（注释剥离 + 缩进层级）与
-//   parseCoderabbitListSection 同口径。
+//   reviews.path_filters——V3 形态下 parseCoderabbitListSection 返回空数组 []（而非 null）。
+//   无法可靠判定完整 V3 schema，故按显式拒绝口径处理：配置含 V3 特征键（reviews 直接
+//   子键 behavior，或顶层 version 声明键）即返回特征名，调用方显式拒收；V2 现状解析
+//   零变化。行级词法（注释剥离 + 缩进层级）与 parseCoderabbitListSection 同口径。
 export function coderabbitV3FeatureKey(text) {
   let inReviews = false;
   let lastChildIndent = -1; // reviews 块内最近见的直接/嵌套键缩进——防把自动缩进误当层级

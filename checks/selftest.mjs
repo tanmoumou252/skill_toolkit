@@ -11,7 +11,7 @@ const unscannedRoots = typeof invariants.unscannedRoots === 'function' ? invaria
 const unlistedSkillDirs = typeof invariants.unlistedSkillDirs === 'function' ? invariants.unlistedSkillDirs : () => [];
 const scanEntryDirNames = typeof invariants.scanEntryDirNames === 'function' ? invariants.scanEntryDirNames : (xs) => xs;
 const allInvariantIds = typeof invariants.allInvariantIds === 'function' ? invariants.allInvariantIds : () => [];
-import { PLATFORMS, CLAUSES, DERIVED_CLAUSES, GATES, SIZE_BUDGET, SIZE_BUDGET_CEILING, SIZE_BUDGET_EXEMPT, REQUIRED_SKILLS } from './registry.mjs';
+import { PLATFORMS, CLAUSES, DERIVED_CLAUSES, GATES, SIZE_BUDGET, SIZE_BUDGET_CEILING, SIZE_BUDGET_EXEMPT, REQUIRED_SKILLS, RUNTIME_BUDGET_CEILING, RUNTIME_BUDGET_REFIT } from './registry.mjs';
 // 闸 C 绿控须对真实交付集钉扎：DELIVERABLES 为发布脚本纯导出（main 守卫隔离，导入无副作用）。
 import { DELIVERABLES } from './publish-products.mjs';
 // 清点器以命名空间导入存取：红灯阶段该模块仅为空桩（零导出），命名导入会因「缺导出」在
@@ -20,6 +20,7 @@ import { DELIVERABLES } from './publish-products.mjs';
 // 注：PLATFORMS 导入随本 Replacement 落刀即在场，后续用例的 PLATFORMS.map(...) 不会 ReferenceError。
 import * as inventoryNs from './platform-inventory.mjs';
 import { loadGovernanceSchema } from './governance-schema.mjs';
+import { extractKeyArray } from './command-boundary-parity.mjs';
 import fsSync from 'node:fs';
 import osSync from 'node:os';
 import pathSync from 'node:path';
@@ -82,7 +83,7 @@ const has = (files, id, p) => runAll(files).some((v) => v.id === id && (!p || v.
 //   要么属历史裁决项（product-size-budget-refit-declared、historical-policy-wording-restored）；
 //   可安全降为存在性检查的②类散文钉＝0。故此举实为"贴 Tier 标签的自我分类文档动作"，非批量松绑代码动作。
 // 各族 Tier 归属（以 check id 定位，免行号漂移）：gwc 授权族＝git-write-confirm-clause-registered/-detected/
-//   -clean-not-flagged/-boundary/-eight-carriers/-all-carriers-detected/thirty-two-products-covered 七条＝A；
+//   -clean-not-flagged/-boundary/-eight-carriers/-all-carriers-detected 与 git-write-confirm-thirty-three-products-covered 七条＝A；
 //   r4 义务锁＝r4-exit-surface-audit-detected/r4-commitment-sweep-detected/r4-archive-pointer-detected/
 //   r4-locks-all-carriers-detected/r4-locks-clean-not-flagged/r4-locks-scope-locked 六条＝A；
 //   clause-direct-dispatch-header＝-detected/-clean-not-flagged/-scope-locked 三条＝A；
@@ -1044,21 +1045,9 @@ import { fileURLToPath } from 'node:url';
 const checkFreshness = buildNs.checkFreshness;
 const SPEC_ROOT = fileURLToPath(new URL('..', import.meta.url));
 function loadRealSpec() {
-  const blocksDir = path.join(SPEC_ROOT, 'spec', 'blocks');
-  const blocks = fs.readdirSync(blocksDir).filter((f) => f.endsWith('.md')).map((f) => {
-    const raw = fs.readFileSync(path.join(blocksDir, f), 'utf8');
-    const m = raw.match(/^---\r?\n([\s\S]*?)\r?\n---\r?\n?/);
-    if (!m) throw new Error('块文件缺 frontmatter: spec/blocks/' + f);
-    const id = (m[1].match(/^id:\s*(\S+)\s*$/m) || [])[1];
-    if (!id) throw new Error('块文件缺 frontmatter id: spec/blocks/' + f);
-    return { id, text: raw.slice(m[0].length).replace(/^\r?\n/, '').trimEnd() };
-  });
-  const profiles = {};
-  for (const platform of PLATFORMS) {
-    const mf = path.join(SPEC_ROOT, 'spec', 'platform', platform, 'manifest.json');
-    if (fs.existsSync(mf)) profiles[platform] = JSON.parse(fs.readFileSync(mf, 'utf8'));
-  }
-  return { spec: { blocks }, profiles, governance: loadGovernanceSchema(SPEC_ROOT) };
+  // 单源委托 loadSpec：manifest frontmatter 的插槽（如 {{openchamber_shell_deny_entries}}）由 loadSpec 在
+  //   装载期注入；此处若自行 JSON.parse manifest 会跳过注入，导致 build() 以 build-unrendered-slot 拒产。
+  return buildNs.loadSpec(SPEC_ROOT);
 }
 const REAL = loadRealSpec();
 const REAL_PRODUCTS = build(REAL.spec, REAL.profiles, undefined, undefined, REAL.governance);
@@ -1125,11 +1114,11 @@ check('ledger-params-contract-in-generated-writers', LEDGER_WRITER_PRODUCTS.ever
 check('kilocode-reviewer-edit-write-deny-present',
   ['kilocode/agents/plan-reviewer-sp.md', 'kilocode/agents/pr-reviewer-sp.md'].every((p) =>
     realText(p).includes('permission:\n  edit: deny\n  write: deny\n  read: allow')));
-// golden：32 件产物；四份 AGENTS.md 含铁律锚；zcode/AGENTS.md 承载直连派发参数头与租约三闸（派生载体=AGENTS.md）；
+// golden：33 件产物（16 runtimeProfile 双产物 + openchamber/agents/build.md 单件）；四份 AGENTS.md 含铁律锚；zcode/AGENTS.md 承载直连派发参数头与租约三闸（派生载体=AGENTS.md）；
 // kilocode/codebuddy 的 plan-writer-sp.md 承载租约三闸（派生载体=plan-writer-sp.md）；plan-gate 逐字文本
 // 装配进 zcode/openchamber 两份 agents 文件；pr-gate 逐字文本装配进四平台 pr-reviewer 文件。
 check('build-real-spec-agents-md-golden',
-  REAL_PRODUCTS.length === 32
+  REAL_PRODUCTS.length === 33
   && ['kilocode', 'codebuddy', 'zcode', 'openchamber'].every((p) => realEffective(p + '/AGENTS.md').includes('未见红严禁开工'))
   && realEffective('zcode/AGENTS.md').includes('直连派发参数头')
   && realEffective('zcode/AGENTS.md').includes('派发去重租约')
@@ -1142,7 +1131,7 @@ check('build-real-spec-agents-md-golden',
   && ['zcode/agents/plan-writer-subagent-sp.md', 'zcode/agents/plan-reviewer-subagent-sp.md', 'openchamber/agents/plan-writer-sp.md', 'openchamber/agents/plan-reviewer-subagent-sp.md'].every((p) => realEffective(p).includes('本次审批仅为计划审批——批准后不得直接执行') && realEffective(p).includes('Git 集成需再单独授权。*'))
   && ['kilocode/agents/pr-reviewer-sp.md', 'codebuddy/agents/pr-reviewer-sp.md', 'zcode/agents/pr-reviewer-subagent-sp.md', 'openchamber/agents/pr-reviewer-subagent-sp.md'].every((p) => realEffective(p).includes('本次审批仅为代码变更审查——审查通过不等于合入授权；合入、提交或推送需用户在审查通过后另行明确授权。')));
 check('openchamber-products-dialect-clean',
-  ['openchamber/AGENTS.md', 'openchamber/agents/plan-writer-sp.md', 'openchamber/agents/plan-reviewer-subagent-sp.md', 'openchamber/agents/pr-reviewer-subagent-sp.md'].every((p) => {
+  ['openchamber/AGENTS.md', 'openchamber/agents/build.md', 'openchamber/agents/plan-writer-sp.md', 'openchamber/agents/plan-reviewer-subagent-sp.md', 'openchamber/agents/pr-reviewer-subagent-sp.md'].every((p) => {
     const t = realText(p);
     return !/zcode|ZCode|mcp__plan-governor|\bRead\b|\bGrep\b|\bGlob\b/.test(t);
   }));
@@ -1165,17 +1154,92 @@ check('openchamber-plan-writer-mode-subagent',
 check('openchamber-agents-md-subagent-dispatch',
   realEffective('openchamber/AGENTS.md').includes('计划起草派发')
   && realEffective('openchamber/AGENTS.md').includes('`plan-writer-sp`、`explore`、`plan-reviewer-subagent-sp`、`pr-reviewer-subagent-sp` 可派')
+  && realEffective('openchamber/AGENTS.md').includes('主会话唯一派发')
+  && realEffective('openchamber/AGENTS.md').includes('不得读取 `~/.config/opencode/agents/` 下三份 `-sp` 子代理人格文件')
   && !realEffective('openchamber/AGENTS.md').includes('不得把计划起草外包给子代理'));
 check('openchamber-products-old-authorship-gone',
   !realText('openchamber/agents/plan-writer-sp.md').includes('主代理写计划')
   && !realText('skills/runtime-openchamber-plan-writer-governance/SKILL.md').includes('主代理写计划')
   && !realText('skills/runtime-openchamber-execution-governance/SKILL.md').includes('不得把计划起草外包给子代理'));
 check('openchamber-whitelist-two-source-consistency', (() => {
-  const fm = realText('openchamber/agents/plan-writer-sp.md');
-  const allows = [...fm.matchAll(/- action: subagent\n\s+resource: ([^\n]+)\n\s+effect: allow/g)]
+  // 主会话唯一派发：白名单 allow 只在 build 主代理 frontmatter，plan-writer-sp 零 allow。
+  const buildAllows = [...realText('openchamber/agents/build.md').matchAll(/- action: subagent\n\s+resource: ([^\n]+)\n\s+effect: allow/g)]
+    .map((m) => m[1].trim().replace(/^"|"$/g, ''));
+  const writerAllows = [...realText('openchamber/agents/plan-writer-sp.md').matchAll(/- action: subagent\n\s+resource: ([^\n]+)\n\s+effect: allow/g)]
     .map((m) => m[1].trim().replace(/^"|"$/g, ''));
   const wl = realEffective('openchamber/AGENTS.md');
-  return allows.length >= 3 && allows.every((a) => wl.includes(a));
+  return buildAllows.length === 4 && writerAllows.length === 0
+    && buildAllows.every((a) => wl.includes(a));
+})());
+// OpenChamber 四代理人格：build 主代理 + 三份 -sp 子代理，其他三平台各 3 个代理且不得有 build 代理产物。
+check('openchamber-four-agent-personas', (() => {
+  const sameSet = (a, b) => a.length === b.length && b.every((x) => a.includes(x));
+  const agents = (p) => REAL_PRODUCTS.filter((x) => x.path.startsWith(p + '/agents/')).map((x) => x.path);
+  const ocExpected = ['openchamber/agents/build.md', 'openchamber/agents/plan-writer-sp.md', 'openchamber/agents/plan-reviewer-subagent-sp.md', 'openchamber/agents/pr-reviewer-subagent-sp.md'];
+  const noBuildElsewhere = [
+    ['kilocode', ['kilocode/agents/plan-writer-sp.md', 'kilocode/agents/plan-reviewer-sp.md', 'kilocode/agents/pr-reviewer-sp.md']],
+    ['codebuddy', ['codebuddy/agents/plan-writer-sp.md', 'codebuddy/agents/plan-reviewer-sp.md', 'codebuddy/agents/pr-reviewer-sp.md']],
+    ['zcode', ['zcode/agents/plan-writer-subagent-sp.md', 'zcode/agents/plan-reviewer-subagent-sp.md', 'zcode/agents/pr-reviewer-subagent-sp.md']],
+  ].every(([p, expected]) => sameSet(agents(p), expected) && !agents(p).some((x) => x.endsWith('/build.md')));
+  return sameSet(agents('openchamber'), ocExpected) && noBuildElsewhere
+    && realText('openchamber/agents/build.md').includes('mode: primary')
+    && realText('openchamber/agents/plan-writer-sp.md').includes('mode: subagent')
+    && !realText('openchamber/agents/plan-writer-sp.md').includes('dispatches reviewers');
+})());
+// build 权限契约：无全开、read 封死 agents 目录、plan-writer-sp 无派发权。
+check('openchamber-build-and-writer-permission-contract', (() => {
+  const fmOf = (p) => { const m = /^---\n([\s\S]*?)\n---\n/.exec(realText(p)); return m ? m[1] : ''; };
+  const entriesOf = (p) => [...fmOf(p).matchAll(/- action: ([^\n]+)\n\s+resource: ([^\n]+)\n\s+effect: ([^\n]+)/g)]
+    .map((m) => ({ action: m[1].trim(), resource: m[2].trim(), effect: m[3].trim() }));
+  const has = (entries, action, resource, effect) => entries.some((e) => e.action === action && e.resource === resource && e.effect === effect);
+  const buildEntries = entriesOf('openchamber/agents/build.md');
+  const writerEntries = entriesOf('openchamber/agents/plan-writer-sp.md');
+  const governorSrc = (() => { try { return fsSync.readFileSync(pathSync.join(REPO_ROOT_TOP, 'mcp', 'plan-governor.js'), 'utf8'); } catch { return ''; } })();
+  // governor 不可读/不可解析时不让模块初始化崩溃——落空集使本检查判 FAIL（fail-loud 在检查层）。
+  let neverAllowShell = new Set();
+  try { neverAllowShell = new Set([...extractKeyArray(governorSrc, 'DENY_KEYS'), ...extractKeyArray(governorSrc, 'FORBIDDEN_KEYS')].map((k) => '"' + k + '"')); } catch { neverAllowShell = new Set(); }
+  return buildEntries.length > 0 && !buildEntries.some((e) => e.action === '"*"')
+    && has(buildEntries, 'read', '"~/.config/opencode/agents/*"', 'deny')
+    && has(buildEntries, 'read', '"~/.config/opencode/agents/*.md"', 'deny')
+    && has(buildEntries, 'subagent', '"*"', 'deny')
+    && has(buildEntries, 'subagent', 'general', 'deny')
+    && buildEntries.filter((e) => e.action === 'subagent' && e.effect === 'allow').length === 4
+    && ['session.*', 'session.create', 'session.send', 'execute'].every((a) => has(buildEntries, a, '"*"', 'deny'))
+    && !has(buildEntries, 'shell', '"*"', 'deny')
+    && has(buildEntries, 'shell', '"*"', 'allow')
+    && buildEntries.filter((e) => e.action === 'shell' && e.effect === 'allow').every((e) => e.resource === '"*"')
+    && (() => {
+      // 黑名单须与 governor 键集减 git 写排除集**恰等**（长度 + 无重复 + 逐个在集合内），重复/缺一不得蒙混。
+      // 排除集用本文件独立字面量（禁 import 生成器常量，保 oracle 独立）。
+      const GIT_WRITE_EXCLUDE = ['git add*', 'git commit*', 'git push*', 'git reset*', 'git checkout*', 'git stash*',
+        'git clean*', 'git restore*', 'git apply*', 'git switch*'];
+      const expected = [...neverAllowShell].filter((r) => !GIT_WRITE_EXCLUDE.includes(r.replace(/^"|"$/g, '')));
+      const deny = buildEntries.filter((e) => e.action === 'shell' && e.effect === 'deny').map((e) => e.resource);
+      return expected.length > 0 && deny.length === expected.length
+        && new Set(deny).size === deny.length && deny.every((r) => expected.includes(r));
+    })()
+    && ['edit', 'write'].every((a) => has(buildEntries, a, '"*"', 'allow'))
+    && ['plan-governor-main_write_scoped_file', 'plan-governor-main_edit_scoped_file', 'plan-governor-main_append_scoped_file'].every((t) => has(buildEntries, t, '"*"', 'allow'))
+    && has(buildEntries, 'plan-governor-subagent_*', '"*"', 'deny')
+    && writerEntries.filter((e) => e.action === 'subagent' && e.effect === 'allow').length === 0
+    && has(writerEntries, 'subagent', '"*"', 'deny')
+    && has(writerEntries, 'subagent', 'general', 'deny');
+})());
+// git 写十键回宿主默认放行面：产物黑名单不含它们 ∧ 单一源 governor DENY_KEYS 仍含它们（防顺手改源）∧ difftool 仍 deny。
+check('openchamber-build-git-write-host-allowed', (() => {
+  const fmOf = (p) => { const m = /^---\n([\s\S]*?)\n---\n/.exec(realText(p)); return m ? m[1] : ''; };
+  const entriesOf = (p) => [...fmOf(p).matchAll(/- action: ([^\n]+)\n\s+resource: ([^\n]+)\n\s+effect: ([^\n]+)/g)]
+    .map((m) => ({ action: m[1].trim(), resource: m[2].trim(), effect: m[3].trim() }));
+  const denyResources = entriesOf('openchamber/agents/build.md')
+    .filter((e) => e.action === 'shell' && e.effect === 'deny').map((e) => e.resource);
+  const GIT_WRITE_EXCLUDE = ['git add*', 'git commit*', 'git push*', 'git reset*', 'git checkout*', 'git stash*',
+    'git clean*', 'git restore*', 'git apply*', 'git switch*'];
+  const governorSrc = (() => { try { return fsSync.readFileSync(pathSync.join(REPO_ROOT_TOP, 'mcp', 'plan-governor.js'), 'utf8'); } catch { return ''; } })();
+  let denys = [];
+  try { denys = extractKeyArray(governorSrc, 'DENY_KEYS'); } catch { denys = []; }
+  return GIT_WRITE_EXCLUDE.every((k) => !denyResources.includes('"' + k + '"'))
+    && GIT_WRITE_EXCLUDE.every((k) => denys.includes(k))
+    && denyResources.includes('"git difftool*"');
 })());
 // OpenChamber 安装权威文档：MCP 注册片段须为可解析 JSON、双实例字段齐全，并与 mcp/README.md 的片段同源；
 // 宿主实核语义（配置路径/回写备份/codemode/权限盲区/策略叠加面/双路径回退）须在文档在场。
@@ -1268,12 +1332,52 @@ check('build-report-value-semantics-gate-anchored', ['kilocode/agents/plan-revie
   check('pr-reviewer-gitdiff-clause-preserved', ['kilocode/agents/pr-reviewer-sp.md', 'codebuddy/agents/pr-reviewer-sp.md', 'zcode/agents/pr-reviewer-subagent-sp.md', 'openchamber/agents/pr-reviewer-subagent-sp.md'].every((p) => {
     const t = realEffective(p); return t.includes('git diff --cached') && t.includes('git status --short -uall') && t.includes('git diff');
   }), 'pr-reviewer lost real git-diff evidence clause');
-  // openchamber 三份 sp 产物必须携带 execute deny（frontmatter 封死 Code Mode 面），防回归。
-  check('openchamber-sp-execute-deny', ['openchamber/agents/plan-writer-sp.md', 'openchamber/agents/plan-reviewer-subagent-sp.md', 'openchamber/agents/pr-reviewer-subagent-sp.md'].every((p) => {
+  // openchamber 四份代理产物必须携带 execute deny（frontmatter 封死 Code Mode 面），防回归。
+  check('openchamber-sp-execute-deny', ['openchamber/agents/build.md', 'openchamber/agents/plan-writer-sp.md', 'openchamber/agents/plan-reviewer-subagent-sp.md', 'openchamber/agents/pr-reviewer-subagent-sp.md'].every((p) => {
     const t = realText(p); return t.includes('action: execute') && t.includes('effect: deny');
   }), 'openchamber sp agent missing execute deny');
+  // 执行面默认放行 + 永不放行黑名单的措辞与轮询纪律：产物正文须与 frontmatter 事实一致（禁残留白名单旧句）。
+  {
+    const buildText = realText('openchamber/agents/build.md');
+    check('openchamber-build-shell-default-allow-wording',
+      buildText.includes('`shell` 默认放行')
+        && buildText.includes('DENY_KEYS')
+        && buildText.includes('FORBIDDEN_KEYS')
+        && buildText.includes('SHELL_DENY_EXCLUDE')
+        && buildText.includes('四条件')
+        && buildText.includes('第二次明确确认')
+        && buildText.includes('plan-governor-main_exec_guarded_command')
+        && !buildText.includes('只放行安全只读命令白名单')
+        && !buildText.includes('本代理不执行任何 Git 写命令'),
+      'build body must state default-allow + governor-sourced blacklist minus git-write exclusion + four-condition git-write gate');
+    check('openchamber-build-subagent-polling-discipline',
+      buildText.includes('不得以重复终端命令轮询子代理产物'),
+      'build body must forbid polling dispatched subagents with repeated terminal commands');
+    const ocReadmeText = fsSync.readFileSync(pathSync.join(REPO_ROOT_TOP, 'openchamber', 'README.md'), 'utf8');
+    check('openchamber-readme-shell-blacklist-wording',
+      ocReadmeText.includes('DENY_KEYS') && ocReadmeText.includes('FORBIDDEN_KEYS')
+        && ocReadmeText.includes('SHELL_DENY_EXCLUDE')
+        && !ocReadmeText.includes('`shell` 默认 `deny` 后只 allow 安全命令白名单')
+        && !ocReadmeText.includes('`shell` 限安全命令白名单'),
+      'openchamber README must describe default-allow + governor-sourced blacklist minus git-write exclusion');
+  }
 }
-// runtime 双产物：32 件、入口恰一条 marker、bootstrap 预算、四平台加载器与 effective bundle。
+// runtimeProfile 预算 ceiling/refit：schema 抬到任意值必须同步 registry 批准层表与 refit 钉值。
+{
+  const rp = loadGovernanceSchema(SPEC_ROOT).runtimeProfiles;
+  check('runtime-budget-within-approved-ceiling',
+    Object.values(rp).every((c) => c.bootstrapMaxNonWhitespace <= RUNTIME_BUDGET_CEILING.bootstrapMaxNonWhitespace
+      && c.productMaxBytes <= RUNTIME_BUDGET_CEILING.productMaxBytes
+      && c.packMaxBytes <= RUNTIME_BUDGET_CEILING.packMaxBytes),
+    'ceiling=' + JSON.stringify(RUNTIME_BUDGET_CEILING));
+  check('runtime-budget-refit-values',
+    Object.keys(RUNTIME_BUDGET_REFIT).every((k) => rp[k]
+      && rp[k].bootstrapMaxNonWhitespace === RUNTIME_BUDGET_REFIT[k].bootstrapMaxNonWhitespace
+      && rp[k].productMaxBytes === RUNTIME_BUDGET_REFIT[k].productMaxBytes
+      && rp[k].packMaxBytes === RUNTIME_BUDGET_REFIT[k].packMaxBytes),
+    'schema=' + JSON.stringify(rp));
+}
+// runtime 双产物：33 件（16 runtimeProfile 双产物 + build 单件）、入口恰一条 marker、bootstrap 预算、四平台加载器与 effective bundle。
 {
   const ENTRY_PATHS = ['kilocode/AGENTS.md', 'codebuddy/AGENTS.md', 'zcode/AGENTS.md', 'openchamber/AGENTS.md',
     'kilocode/agents/plan-writer-sp.md', 'kilocode/agents/plan-reviewer-sp.md', 'kilocode/agents/pr-reviewer-sp.md',
@@ -1282,7 +1386,7 @@ check('build-report-value-semantics-gate-anchored', ['kilocode/agents/plan-revie
     'openchamber/agents/plan-writer-sp.md', 'openchamber/agents/plan-reviewer-subagent-sp.md', 'openchamber/agents/pr-reviewer-subagent-sp.md'];
   const PACK_PATHS = ['kilocode', 'codebuddy', 'zcode', 'openchamber'].flatMap((p) => ['execution', 'plan-writer', 'plan-reviewer', 'pr-reviewer'].map((r) => `skills/runtime-${p}-${r}-governance/SKILL.md`));
   const allPaths = REAL_PRODUCTS.map((p) => p.path);
-  check('runtime-products-thirty-two', REAL_PRODUCTS.length === 32
+  check('runtime-products-thirty-three', REAL_PRODUCTS.length === 33
     && ENTRY_PATHS.every((p) => allPaths.includes(p)) && PACK_PATHS.every((p) => allPaths.includes(p)),
   `actual=${REAL_PRODUCTS.length}`);
   check('runtime-entry-markers-single', ENTRY_PATHS.every((p) => (realText(p).match(/^RUNTIME_PROFILE=/gm) || []).length === 1
@@ -1700,7 +1804,7 @@ check('md-lint-four-functions-absent', typeof invariants.trailingSpaceFailures !
   && typeof invariants.atxHeadingSpaceFailures !== 'function'
   && typeof invariants.listMarkerConsistentFailures !== 'function');
 // 真实文件集 golden：期望区间按实测基准
-// （files=32 / anchorSet=1023 / frontmatter=76 / sections=162 / fences=0 / unanchored=12 / 总 1273）
+// （files=33 / anchorSet=1023 / frontmatter=76 / sections=162 / fences=0 / unanchored=12 / 总 1273）
 // 外扩良性漂移带宽核定；接线断裂（面数错乱/文件数错）即越界红。
 // 注：anchorSet/总带上界系审查方法论补强计划（10 条 partial-domain CLAUSES）执行期重标定，
 // 先例 8c6edc9（上次加 CLAUSES 同步重标定本带）。
@@ -1710,7 +1814,7 @@ check('inv-real-files-golden',
     const r = inventory(files);
     const inRange = (x, lo, hi) => x >= lo && x <= hi;
     const total = r.anchorSet.diffs.length + r.frontmatter.diffs.length + r.sections.diffs.length + r.fences.diffs.length + r.unanchored.diffs.length;
-    const result = files.length === 32
+    const result = files.length === 33
       && inRange(r.anchorSet.diffs.length, 900, 1200) && inRange(r.frontmatter.diffs.length, 40, 100)
       && inRange(r.sections.diffs.length, 120, 210) && inRange(r.fences.diffs.length, 0, 15)
       && inRange(r.unanchored.diffs.length, 0, 30) && inRange(total, 1100, 1500);
@@ -1730,7 +1834,7 @@ check('inv-cli-write-chain-tmpdir',
     try {
       const r = inventoryNs.runInventory(SPEC_ROOT, tmp, 'inv-golden');
       inventoryNs.runInventory(SPEC_ROOT, tmp, 'seg/inv-seg');
-      return r.result.files.length === 16 && typeof r.total === 'number'
+      return r.result.files.length === 17 && typeof r.total === 'number'
         && fs.existsSync(path.join(tmp, 'inv-golden.json')) && fs.existsSync(path.join(tmp, 'inv-golden-report.md'))
         && fs.existsSync(path.join(tmp, 'seg', 'inv-seg.json')) && fs.existsSync(path.join(tmp, 'seg', 'inv-seg-report.md'));
     } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
@@ -2339,7 +2443,7 @@ check('git-write-confirm-clause-all-carriers-detected',
   GWC_CARRIERS.every((p) => has([{ path: p, text: '无二次确认条款' }], 'clause-git-write-confirm-execution', p)));
 // SC-C 的三十二产物语义覆盖独立于八载体 clause；reviewer 只说明主执行者的门，不获写授权。
 const gwcMissingProducts = REAL_PRODUCTS.filter((p) => !realEffective(p.path).includes('二次确认')).map((p) => p.path);
-check('git-write-confirm-thirty-two-products-covered', REAL_PRODUCTS.length === 32 && gwcMissingProducts.length === 0,
+check('git-write-confirm-thirty-three-products-covered', REAL_PRODUCTS.length === 33 && gwcMissingProducts.length === 0,
   gwcMissingProducts.join(', '));
 // （不该触发域·正典契约落 spec 源）：锚库须显式枚举「不覆盖工作区形态不纳入重查域」——
 //   纯切引用 checkout/switch（无未提交内容被覆盖）与仅 restore --staged（只回退索引），防重查域误报卡正常切换。

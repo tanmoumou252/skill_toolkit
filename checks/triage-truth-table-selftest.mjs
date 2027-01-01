@@ -5,9 +5,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { createRequire } from 'node:module';
-
-const require = createRequire(import.meta.url);
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 let failures = 0;
 function check(name, ok, detail) {
@@ -17,7 +14,7 @@ function check(name, ok, detail) {
 
 let tt;
 try {
-  tt = require('./triage-truth-table.mjs');
+  tt = await import('./triage-truth-table.mjs');
 } catch (e) {
   console.log('FAIL triage-truth-table-loadable ' + e.message);
   console.log('triage-truth-table-selftest failures=1');

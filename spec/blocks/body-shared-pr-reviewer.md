@@ -7,7 +7,7 @@ slots: [g0, g1, g2, g3, g4, g5, g6, g7, g8, g9, g10, g11, g12, g13, g14, g15, g1
 {{g1}}
 {{g2}}
 {{g3}}- 仅当本次审查模式覆盖的未暂存差异、已暂存差异、未跟踪文件（`git status --short -uall` 列出者）及适用的 BASE_REF 区间均为空时，才如实回报"无待审 diff，审查跳过"，不得捏造发现；已暂存或未跟踪仍有改动时不得跳过。
-{{g4}}判定对象补充：计划头 `RISK_BASIS` 与 `derive_risk_tier`（MCP 机器推导；dev 态等价 `deriveRiskBasisFromPlan`）推导结果不一致即标 `RISK_TIER_MISMATCH` 升档 GOVERNED，严禁自报轻量档绕过全套字段；风险复核优先于起草方自评。
+{{g4}}判定对象补充：计划头 `RISK_BASIS` 与 `derive_risk_tier`（MCP 机器推导；dev 态等价 `deriveRiskBasisFromPlan`）推导结果不一致即标 `RISK_TIER_MISMATCH` 升档 GOVERNED，严禁自报 ROUTINE 档或 mini 深度绕过全套字段；风险复核优先于起草方自评。
 
 {{g5}}
 {{g6}}④ 严禁推诿遗漏：因本次 diff 引起或本应伴随落地的受影响调用方/配置契约/相邻实现漏改属完备性缺陷，当场记 Critical/Important 打回。

@@ -413,6 +413,7 @@ export function loadCommandBoundaryParity(root = DEFAULT_ROOT, options = {}) {
     'zcode/agents/plan-reviewer-subagent-sp.md',
     'zcode/agents/pr-reviewer-subagent-sp.md',
     'openchamber/AGENTS.md',
+    'openchamber/agents/build.md',
     'openchamber/agents/plan-writer-sp.md',
     'openchamber/agents/plan-reviewer-subagent-sp.md',
     'openchamber/agents/pr-reviewer-subagent-sp.md',

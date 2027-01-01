@@ -24,7 +24,7 @@ const rootPkg = readJson(path.join(root, 'package.json'));
 // 批次键集（单一事实源：本钉；两侧 package.json 的批次脚本与调度器键集按此对账）。
 const BATCH_KEYS = {
   checks: ['test:static', 'test:workflows', 'test:client', 'test:e2e', 'test:badges'],
-  mcp: ['test:contract', 'test:regress', 'test:closure', 'test:policy', 'test:ledger', 'test:surface', 'test:report-semantics'],
+  mcp: ['test:contract', 'test:regress', 'test:closure', 'test:policy', 'test:ledger', 'test:surface', 'test:report-semantics', 'test:skeleton-injection'],
 };
 const RUNNER_BINDINGS = {
   checks: { script: 'node run-suite.mjs', keys: CHECKS_BATCH_KEYS },

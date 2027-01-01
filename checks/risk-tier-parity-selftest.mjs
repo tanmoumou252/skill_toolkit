@@ -8,7 +8,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
-import { deriveRiskBasisFromPlan, loadGovernanceSchema } from './governance-schema.mjs';
+import { deriveRiskBasisFromPlan, loadGovernanceSchema, classifyRunMode } from './governance-schema.mjs';
 import { RISK_CORPUS, PERF_FIXTURES } from './risk-tier-corpus.mjs';
 import { parseFilesTables } from './plan-files.mjs';
 
@@ -36,6 +36,7 @@ check('mcp-derive-block-located', blockStart >= 0 && blockEnd > blockStart,
 
 let mcpDerive = null;
 let mcpRISK_ROUTINE = null;
+let mcpRiskRunMode = null;
 let mcpBlockSrc = null;
 if (blockStart >= 0 && blockEnd > blockStart) {
   const blockSrc = mcpSrc.slice(blockStart, blockEnd + END_MARK.length);
@@ -45,15 +46,42 @@ if (blockStart >= 0 && blockEnd > blockStart) {
     //   new Function 注入与 mcp 同目录解析的 require，使 require('./plan-governor-ast.cjs')
     //   落到真实生成模块（行为与生产加载同源）。
     const mcpRequire = createRequire(path.join(ROOT, 'mcp', 'plan-governor.js'));
-    const factory = new Function('require', blockSrc + '\nreturn { deriveRiskTierFromPlan, RISK_ROUTINE };');
+    const factory = new Function('require', blockSrc + '\nreturn { deriveRiskTierFromPlan, RISK_ROUTINE, riskRunMode };');
     const exported = factory(mcpRequire);
     mcpDerive = exported.deriveRiskTierFromPlan;
     mcpRISK_ROUTINE = exported.RISK_ROUTINE;
+    mcpRiskRunMode = exported.riskRunMode;
   } catch (e) {
     check('mcp-derive-block-instantiates', false, String(e && e.message || e));
   }
 }
 check('mcp-derive-block-instantiates', typeof mcpDerive === 'function', 'typeof=' + typeof mcpDerive);
+
+// —— runMode 单源对账（E-3）：dev classifyRunMode ≡ MCP riskRunMode ≡ dev core riskRunMode ——
+// 三处同规则：命中 tierMap 即返，缺参/未命中/非法值一律 full（fail-closed）。
+{
+  const coreMod = createRequire(import.meta.url)('./risk-tier-core.cjs');
+  const devCore = coreMod({ routine: schema.risk.routine, runModes: schema.runModes });
+  const devCoreNoMap = coreMod({ routine: schema.risk.routine });
+  const tiers = ['ROUTINE', 'GOVERNED', 'unknown', '', null, undefined];
+  const vals = (fn) => tiers.map((t) => fn(t));
+  const devVals = vals((t) => classifyRunMode(t, schema));
+  const coreVals = vals((t) => devCore.riskRunMode(t));
+  const mcpVals = vals((t) => (typeof mcpRiskRunMode === 'function' ? mcpRiskRunMode(t) : 'MISSING'));
+  const eq = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+  check('runmode-single-source-parity', eq(devVals, coreVals) && eq(devVals, mcpVals),
+    'dev=' + JSON.stringify(devVals) + ' core=' + JSON.stringify(coreVals) + ' mcp=' + JSON.stringify(mcpVals));
+  // 缺 tierMap（无 schema / 未注入 runModes）一律 full：ROUTINE 绝不因缺参落 fast。
+  check('runmode-fail-closed-without-tiermap',
+    classifyRunMode('ROUTINE') === 'full' && devCoreNoMap.riskRunMode('ROUTINE') === 'full',
+    'dev=' + classifyRunMode('ROUTINE') + ' core=' + devCoreNoMap.riskRunMode('ROUTINE'));
+  // 契约值：ROUTINE⇒fast、GOVERNED⇒full。
+  check('runmode-tier-map-values',
+    classifyRunMode('ROUTINE', schema) === 'fast' && classifyRunMode('GOVERNED', schema) === 'full'
+    && devCore.riskRunMode('ROUTINE') === 'fast' && devCore.riskRunMode('GOVERNED') === 'full',
+    'dev=' + classifyRunMode('ROUTINE', schema) + '/' + classifyRunMode('GOVERNED', schema)
+    + ' core=' + devCore.riskRunMode('ROUTINE') + '/' + devCore.riskRunMode('GOVERNED'));
+}
 
 // —— 常量单源对账：RISK_ROUTINE 固化值 ≡ spec/governance-schema.json risk.routine ——
 {
@@ -162,7 +190,10 @@ check('mcp-derive-block-instantiates', typeof mcpDerive === 'function', 'typeof=
 }
 
 // —— 行为对账：公共四字段全等 + corpus 契约期望；declared 单列（I15）——
-const common = (o) => (o ? { basis: o.basis, tier: o.tier, mismatch: o.mismatch, reasons: o.reasons } : null);
+// 四字段投影：专供 corpus 期望对账（checks/risk-tier-corpus.mjs 每项 expect 恒为四字段，golden 夹具不改）；
+const expectProj = (o) => (o ? { basis: o.basis, tier: o.tier, mismatch: o.mismatch, reasons: o.reasons } : null);
+// 五字段投影：dev↔mcp 双实现对账（公共面增 runMode，I15）；缺字段时两侧同为 undefined 仍全等，故由 expect-runmode 兜底。
+const common = (o) => (o ? { basis: o.basis, tier: o.tier, mismatch: o.mismatch, reasons: o.reasons, runMode: o.runMode } : null);
 const eq = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 for (const c of RISK_CORPUS) {
   let dev = null, mcp = null, devErr = null, mcpErr = null;
@@ -172,7 +203,9 @@ for (const c of RISK_CORPUS) {
     + ' want=' + JSON.stringify(c.expect)
     + (devErr ? ' devErr=' + String(devErr.message) : '') + (mcpErr ? ' mcpErr=' + String(mcpErr.message) : '');
   check('parity:' + c.name, eq(common(dev), common(mcp)), detail);
-  check('expect:' + c.name, eq(common(dev), c.expect), detail);
+  check('expect:' + c.name, eq(expectProj(dev), c.expect), detail);
+  // runMode 期望值由 corpus 契约字段 tier 派生（ROUTINE⇒fast、GOVERNED⇒full），非抄录实现输出。
+  check('expect-runmode:' + c.name, !!dev && dev.runMode === (c.expect.tier === 'ROUTINE' ? 'fast' : 'full'), 'runMode=' + JSON.stringify(dev && dev.runMode));
   if ('declared' in c) {
     check('mcp-declared:' + c.name, !!mcp && mcp.declared === c.declared,
       'got=' + JSON.stringify(mcp && mcp.declared) + ' want=' + JSON.stringify(c.declared));

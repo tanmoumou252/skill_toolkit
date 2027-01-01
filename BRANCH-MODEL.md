@@ -8,12 +8,12 @@
 
 | 分支 | 定位 | 跟踪内容 | 闸门 |
 | --- | --- | --- | --- |
-| `main`（默认分支） | 产物支 / 安装下载入口 | 只含可安装交付物：MCP 运行时 7 件（`plan-governor.js` 常驻权限核心 + `plan-governor-ast.cjs` 重型 AST 懒加载模块 + `ledger-scan-core.cjs` + `webui.js`/`webui-state.js`/`webui-client.html` + `mcp/package.json`）+ `package.json` + `mcp/README.md`（投影派生）；手写 skills（含 references）+ `skills/README.md`；16 平台入口（`kilocode`/`codebuddy`/`zcode`/`openchamber` 的 `AGENTS.md` + `agents/`）；16 runtime packs；21 徽章（`.github/assets/badges/**`）；平台手写资产；`.github/workflows/*`（除 `sync-upstream.yml`）+ `.github/scripts/*`（除 `sync-upstream.sh` 与 `install-toolkit.ps1`）+ `pull_request_template.md` + `rulesets/*.json` + `.coderabbit.yaml`；`README.md`（投影派生）、根 `AGENTS.md`（逐字投影）、`LICENSE`、`.gitattributes`、`.gitignore`、`BRANCH-MODEL.md`、`PRODUCTS-MANIFEST.json` | 不跑 |
+| `main`（默认分支） | 产物支 / 安装下载入口 | 只含可安装交付物：MCP 运行时 7 件（`plan-governor.js` 常驻权限核心 + `plan-governor-ast.cjs` 重型 AST 懒加载模块 + `ledger-scan-core.cjs` + `webui.js`/`webui-state.js`/`webui-client.html` + `mcp/package.json`）+ `package.json` + `mcp/README.md`（投影派生）；手写 skills（含 references）+ `skills/README.md`；17 平台入口（`kilocode`/`codebuddy`/`zcode`/`openchamber` 的 `AGENTS.md` + `agents/`，其中 OpenChamber 含 `build.md`）；16 runtime packs；21 徽章（`.github/assets/badges/**`）；平台手写资产；`.github/workflows/*`（除 `sync-upstream.yml`）+ `.github/scripts/*`（除 `sync-upstream.sh` 与 `install-toolkit.ps1`）+ `pull_request_template.md` + `rulesets/*.json` + `.coderabbit.yaml`；`README.md`（投影派生）、根 `AGENTS.md`（逐字投影）、`LICENSE`、`.gitattributes`、`.gitignore`、`BRANCH-MODEL.md`、`PRODUCTS-MANIFEST.json` | 不跑 |
 | `dev` | 生成器支 / 开发真相源 | `spec/**`、`checks/**`、根 `AGENTS.md`、`skill_toolkit.code-workspace`；手写 skills 源；生成态产物现生成、不跟踪（见 `.gitignore`） | checks + mcp + `build-agents --check` 全在此跑 |
 
 ## 生成态产物
 
-- 32 件生成产物（16 平台入口 + 16 runtime packs）由 `node checks/build-agents.mjs` 生成。
+- 33 件生成产物（17 平台入口 + 16 runtime packs）由 `node checks/build-agents.mjs` 生成。
 - 21 件徽章（13 状态/风险 + 8 octicon）由 `node checks/build-status-badges.mjs` 生成。
 - 二者在 dev 上 `ignore` 且不跟踪，由投影脚本复制进产物支。
 

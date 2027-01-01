@@ -267,6 +267,20 @@ export const SIZE_BUDGET_CEILING = {
 // 旧 per-file 例外均为 runtimeProfile 入口，由 runtime 字节闸独立判定。
 // 保留空表导出作为 legacy 预算检查和选装漂移检查的默认参数。
 export const SIZE_BUDGET_EXEMPT = {};
+// runtimeProfile 预算（spec/governance-schema.json runtimeProfiles.*）的批准层 ceiling 与 refit 钉值：
+//   反制「schema 抬到任意值仍全绿」——抬 budget 须同步本表与 checks/selftest.mjs 的
+//   runtime-budget-refit-values / runtime-budget-within-approved-ceiling 两条断言（只改 schema 即红）。
+export const RUNTIME_BUDGET_CEILING = {
+  bootstrapMaxNonWhitespace: 3400,
+  productMaxBytes: 13000,
+  packMaxBytes: 42000,
+};
+export const RUNTIME_BUDGET_REFIT = {
+  execution: { bootstrapMaxNonWhitespace: 3400, productMaxBytes: 13000, packMaxBytes: 22000 },
+  'plan-writer': { bootstrapMaxNonWhitespace: 2250, productMaxBytes: 8000, packMaxBytes: 42000 },
+  'plan-reviewer': { bootstrapMaxNonWhitespace: 2250, productMaxBytes: 8000, packMaxBytes: 35000 },
+  'pr-reviewer': { bootstrapMaxNonWhitespace: 2250, productMaxBytes: 8000, packMaxBytes: 33200 },
+};
 
 const P = 'kilocode|codebuddy|zcode|openchamber';
 
@@ -698,8 +712,8 @@ export const CLAUSES = [
     id: 'landing-timing-skeleton-sentinel',
     // 派生条款（fromAnchor 单一事实源）：text 运行时取自锚库正文，双写漂移结构性消除；
     //   子串取「锚库正文 ∩ 渲染产物正文」交叉段（产物只装配 spec/blocks/**，见 fromAnchor 契约）。
-    text: fromAnchor('landing-timing-skeleton-sentinel', '首笔即落骨架+哨兵'),
-    // 分段落笔（增量落盘）时序义务：长文起草首笔即落骨架+哨兵，其后每节一次串替换。
+    text: fromAnchor('landing-timing-skeleton-sentinel', '首笔以 write_scoped_file(createOnly=true) 空 content 调用取工具注入骨架'),
+    // 分段落笔（增量落盘）时序义务：长文起草首笔经 createOnly 空 content 取工具注入骨架，其后每节一次串替换。
     // 义务文本锚定在 body-incremental-landing.md 的「时序义务」节；plan-writer 四端流水线
     // 步骤 2 与 zcode 落盘回报句、两份 plan-first 技能（主会话直写长计划场景）同须在场。
     expect: [
