@@ -51,7 +51,8 @@ CodeRabbit CLI（`coderabbit`）在本地终端对 Git 变更做 AI 审查（也
 
 免费档 CLI 每小时只有 3 次审查，范围或基线搞错＝白耗额度＋制造「假已修好」。发起前把下面各项弄清；凡不能自行确定的，**问用户，不要猜**：
 
-- **当前分支与谱系**：确认 `git branch --show-current`、`git rev-parse HEAD`、`git status --short -uall`，以及当前分支相对于上游/目标分支（如 `dev` / `origin/dev`）是否落后或分叉。CLI 审的是当前分支工作区；多份实现分叉时必须向用户挑明，**不得拿单分支绿灯代表全仓一致**。
+- **当前分支与谱系**：确认 `git branch --show-current`、`git rev-parse HEAD`、`git status --short -uall`，以及当前分支相对于上游/目标分支（如 `dev` / `origin/dev`）是否落后或分叉。CLI 审的是当前分支工作区；多份实现分叉时必须向用户挑明，**不得拿单分支绿灯代表全仓一致**。`--remote` 远端审查（无本地检出）不适用本项本地 Git 检查，改按下一项「远端审查前置与验收」执行。
+- **远端审查前置与验收（无本地检出）**：以远端仓库（`--remote <owner/repo>`）＋源分支引用（`--source-branch <ref>`）＋基线记录（`--base <已确认基线分支>`，比较对象须经用户确认）界定审查范围；发起前逐项记录并写入交接回执（`BRANCH_LINEAGE` 记远端仓库＋源分支＋基线）。验收与本地审查同一节执行（「审查有效性验收与螺旋信号判据」的运行成功校验＋文件覆盖校验）；远端审查不保存本地 findings（见「结果回读、额度与认证」节），本次 `--agent` 输出为结果唯一凭据。完整命令形态：`coderabbit review --remote <owner/repo> --source-branch <ref> --base <已确认基线分支> --fresh`。
 - **本次审查对应哪一层？** 如实记录为 `LAYER=unstaged | staged | committed:<sha>`，严禁把未提交 diff 的审查结果当成已提交或已安装态结论。
 - **要和谁比较？** 映射到旗标：
   - 未提交变更：`--uncommitted`。默认只审「已暂存＋已跟踪改动」，**新增的未跟踪文件必须显式加 `--include-untracked`**。
@@ -118,7 +119,7 @@ CodeRabbit CLI（`coderabbit`）在本地终端对 Git 变更做 AI 审查（也
 - **增量 vs 完整结果**：不加 `--fresh` 时 CLI 可能复用上次本地检查点，只给增量结果；要做完整审查、螺旋核查或恢复丢失/截断输出，必须加 `--fresh`。
 - `coderabbit review findings`：只读回读**本地已存的历史 findings**（不重跑、不耗额度）；`--clear` 清除该范围已存 findings。**不能证明本次审查结果**——本次结果以当次 `--agent` 输出为准；`--remote` 审查不保存本地 findings。辅助核对时必须确认与本次**同目录、同分支、同比较基线**。
 - `coderabbit usage` / `coderabbit doctor` / `coderabbit stats`：均只读、不发起审查。
-- 认证：`coderabbit auth login`（加 `--agent` 走代理式 OAuth）；`coderabbit auth status`；`--api-key <key>`（配 `--region us|eu`）内联认证不落盘。
+- 认证：优先 `coderabbit auth login`（浏览器 OAuth；加 `--agent` 走代理式 OAuth）；`coderabbit auth status` 查登录态。`--api-key <key>`（配 `--region us|eu`）为内联密钥，**有既知暴露面**：密钥会进入 shell 历史、进程列表（argv）与代理输出/日志（含「第零步」捕获层与「捕获环境必加 `--agent`」节的落盘输出）；仅在确知上述暴露面的一次性场景使用，不作默认推荐。
 
 ## 修复前闸：先取分诊 `FIX_VERDICT`，再谈编辑（必做）
 
@@ -138,7 +139,7 @@ CodeRabbit CLI（`coderabbit`）在本地终端对 Git 变更做 AI 审查（也
 
 - **两种盲区都要封**：`--committed` 或复用检查点会把已提交部分当作「免审基线」；`--uncommitted` 会在有人中途提交后缩小审查面。**完整交付审查与螺旋核查必须跑** `coderabbit review --agent --base <已确认基线分支> --fresh`（不要用 `--committed` 或 `--uncommitted` 作判据）。
 - **未跟踪文件先入面**：`--base` 审的是 Git 差异，未跟踪新文件不在差异内——审查前先 `git add` 暂存（只暂存、不提交；Git 写由人类在宿主终端执行），并把 `LAYER` 如实标为含 staged 改动。
-- **运行成功校验**：检查本次 `--agent` 输出的 `outcome`、`message`、审查完成事件（review completed）及 `unreviewedFileCount === 0`。失败、缺完成事件、或存在未审文件时，一律标「**未定**」。
+- **运行成功校验**：检查本次 `--agent` 输出的 `outcome`、`message` 与审查完成事件（review completed）。`unreviewedFileCount` 为可选字段：**在场时**必须 `=== 0`；**缺席时**不单独据此标「未定」，改以退出码＋完成事件＋文件覆盖校验（下条）判定。失败、缺完成事件、或存在未审文件（字段在场且非 0，或覆盖校验发现缺失文件）时，一律标「**未定**」。交接回执的 `UNREVIEWED_COUNT` 按文件覆盖校验结果填记，与分诊技能 0.5 节收敛判据第 4 项（`UNREVIEWED_COUNT=0`）同口径。
 - **文件覆盖校验**：核对实审文件集是否覆盖全部目标文件（基线差异＋暂存改动＋刚补暂存的未跟踪）。被 `path_filters` 或配额截断漏掉的缺失文件，须 `--dir` 切分补审或保持「未定」。文件覆盖检查与运行成功检查**缺一不可**。
 
 ### 2. 反螺旋铁律（废除「每轮收敛一部分」）
