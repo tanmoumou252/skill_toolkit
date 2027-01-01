@@ -25,8 +25,8 @@ const LEDGER_HIGH_RULES = [
   { rule: 'local-machine-ref', re: /本机已/ },
 ];
 const LEDGER_MEDIUM_HINT_RE = /(本轮改为|经.*修正|复审后|回灌|返工|已按.*调整|定版|退役|旧口径|收口|根因|修复契约|锚测|波次)/;
-// 过程面 .kilo/（计划/证据/报告/租约）按设计属被 gitignore 的过程面——不进命中扫描
-//   （external 与 tool-suite 两档共用）；目标仓未 gitignore .kilo/ 时本排除为唯一兜底。
+// 过程面 .kilo/（计划/证据/报告/租约）永远不会被 git 跟踪——不进命中扫描
+//   （external 与 tool-suite 两档共用）；本排除同时兜底目标仓异常未 ignore 的情形。
 const EXCLUDED_PATH_RE = /(^|\/)(tests?|__tests__|fixtures?)\/|(^|\/)\.kilo\/|\.test\.[cm]?js$|regress\.mjs$|selftest\.mjs$/;
 // pr-review 复审报告目录——未跟踪报告在回执签发后由审查流程续写，不得参与未跟踪内容哈希
 //   （否则状态指纹必 stale）；仅限该目录，命中扫描不排除、不波及其他未跟踪文件。

@@ -790,8 +790,8 @@ check('ledger-scan-full-binary-probe-cache-keyed-by-view-and-path', () => {
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
-// 契约：过程面 .kilo/（计划/证据/报告/租约）按设计属被 gitignore 的
-//   过程面——路径组件级排除，不开内容旁路。目标仓未 gitignore .kilo/ 时本排除为唯一兜底：
+// 契约：过程面 .kilo/（计划/证据/报告/租约）永远不会被 git 跟踪——路径组件级排除，
+//   不开内容旁路。本排除同时兜底目标仓异常未 ignore 的情形：
 //   未跟踪面命中照常经 addHit 统一过滤点（EXCLUDED_PATH_RE）排除。
 check('ledger-exclusion-kilo-untracked-zero-hits', () => {
   const dir = tmpRepo();

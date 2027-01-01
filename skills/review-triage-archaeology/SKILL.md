@@ -46,7 +46,7 @@ description: 当收到成批外部代码审查意见（CodeRabbit 审查导出�
 | `FailOpenDefault` | **失效开放默认 / 不当空值语义**：黑名单枚举拦截，未知/缺失/`null`/空串默认跳过、放行或参与 `===` | 字段缺失默认无害；路径解析得 `null` 照常 `null===null` 判相等；遇异常变体 `continue` |
 | `ContractDrift` | **脑裂 / 契约漂移**：同一规则在代码、注释、契约文档、manifest、技能间双写无对账，或宣称有消费方实际零调用 | 注释承诺拒收而调用方放行；正文要表格而模板出列表；profile 名与注入章程互斥 |
 | `WeakOracle` | **弱测试预言机 / 重言式测试 / 过早闭合**：自比测试冒充独立对账、枚举夹具冒充全称证明、声明作用域大于证据作用域 | 生成副本互比全绿当语义正确；未提交 diff 获 `GO` 被表述为根因已消除 |
-| `LineageDrift` | **基线漂移 / 谱系分叉 / 台账失跟踪**：多批未提交改动叠审、多分支双实现互不对账、台账被 `.gitignore` 排除 | 计划写干净树而索引有暂存；上游分支另存独立实现互不对账 |
+| `LineageDrift` | **基线漂移 / 谱系分叉 / 台账失跟踪**：多批未提交改动叠审、多分支双实现互不对账 | 计划写干净树而索引有暂存；上游分支另存独立实现互不对账 |
 
 1. **`Action`（处置层级 — 决策维度；与前 3 轴保持严格守恒）**
    - `NO_ACTION`：对应 `Validity ∈ {FALSE_POSITIVE, ALREADY_FIXED, STALE_CONTRACT, ACCEPTED_RISK}`。
@@ -116,7 +116,7 @@ description: 当收到成批外部代码审查意见（CodeRabbit 审查导出�
    - 正交版计轮条件：正文含 `## 一、分诊总览` 且含 `- 真伪分布（Validity）：`。
    - 历史旧版计轮条件（只读兼容）：正文含 `## 一、分流总览` 且含 `- 分流结果：`。
    - 普通修复计划、无新分诊总览的复核报告不计轮次、不打断既有链。
-   - 须检查 `.kilo/plans/` 是否被 `.gitignore` 忽略；若被忽略，落盘标注 `LEDGER_TRACKED=false`（提醒人类换机/清目录会丢失类锁与链锚）。
+   - `.kilo/plans/` 永远不会被 git 跟踪；登记 `LEDGER_TRACKED=false`——作事实记录，不构成任何后续动作的条件。
 
 6. **残余裁决（人类接受的残余风险，与 Validity 正交）**：
    - `ACCEPTED_RESIDUAL` 是人类决定，不是 `Validity` 值；变体保持 `TRUE_POSITIVE`，`CLASS_LOCK` 保持 `LOCKED`，`CIRCUIT_STATE` 保持 `LOCKED`，链不收敛。变体不得降级为 FALSE_POSITIVE，也不得改记为噪音；只记录人类残余裁决，不篡改真伪。
