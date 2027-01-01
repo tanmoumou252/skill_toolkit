@@ -3216,7 +3216,7 @@ function validateReportSemantics(opts) {
           if (ml) { registeredE.add('E' + ml[1]); if (!seenE.has(e.n)) { seenE.add(e.n); eEntries.push({ n: e.n, text: e.text }); } }
         }
       }
-      // 新方向（现役 body-shared-plan-reviewer.md:166）：E 条目值引用其攻击行序号（序号=<n>/A-<n>）；
+      // E 条目值引用其攻击行序号（序号=<n>/A-<n>，锚：报告尾部固定四行／攻击行登记锚）；
       //   攻击行本身不要求反向标注 E 编号。校验方向为 E 条目 → 攻击行序号。
       const attackSeqs = new Set(allRows.map((r) => String(r.seq)));
       const citedSeqs = new Set();
@@ -4542,7 +4542,7 @@ function startServer() {
           return;
         }
         // 识别视图单源＝reportSemLineView（唯一解析器 IR——旧内联围栏态机删除）：围栏与注释
-        //   不可见行不进入 lines 判定面（F11 同契约 mcp 侧：注释掩蔽字段判缺）；未闭合围栏闸
+        //   不可见行不进入 lines 判定面（注释掩蔽字段判缺）；未闭合围栏闸
         //   保持注释盲（view.unclosedFence，{{g130}}）。lines 取 bare（行首注释移除后保留列表
         //   符的可见行）——列表/引用承载不构成生效字段在场。
         const semView = reportSemLineView(text);

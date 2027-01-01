@@ -120,7 +120,7 @@ function normalizeParams(input, workspace) {
 // 计划侧唯一解析单源由 plan-governor 在 require 时注入（MD_PARSE_IMPL.parseMarkdown
 //   的逐行 view 投影——与 RISK-TIER-CORE 区同一解析器）；未注入即 fail-closed
 //   （不养第二份手写态机）。可见性契约＝围栏与注释均不可见（渲染 markdown
-// 可见性，F11 同族）；旧内联态机缺反引号 info 规则且注释盲——已删除。
+// 可见性）；旧内联态机缺反引号 info 规则且注释盲——已删除。
 let planLexer = null;
 function setPlanLexer(fn) { planLexer = fn; }
 function parseLedgerParams(planText, workspace) {

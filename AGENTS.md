@@ -63,7 +63,7 @@
 - 期望值必须溯源到契约或需求，禁止抄录当前实现或既有断言当 Oracle。
 - 期望值若依赖运行时事实，必须实跑核验并记录八类证据字段；跑不动标"未验证"，不得伪造 Exit 0。
 - 提交前必须自跑 lint 至零 error 再交提交：pre-commit 钩子（husky + lint-staged）会对暂存 JS 跑 `eslint --fix`、对 `spec/**/*.md` 跑 `markdownlint-cli2 --fix`、对 README 跑 `prettier --write`，任一失败即整体回滚拒绝提交；JS 面改动先跑 `npm run lint:js`、spec 文档面改动先跑 `npm run lint:md` 自检。
-- `eslint --fix` 修不掉的 error（如 no-useless-assignment、no-useless-escape、no-unused-vars）必须先手工修复再交提交；不得把钩子拦截当 lint 发现机制——拦截即回滚暂存与工作区，本轮 auto-fix 一并丢弃，须重新暂存重提、徒增往返。
+- `eslint --fix` 修不掉的 error（如 no-useless-assignment、no-useless-escape、no-unused-vars）必须先手工修复再交提交；不得把钩子拦截当 lint 发现机制——拦截即回滚暂存与工作区，本次提交的 auto-fix 一并丢弃，须重新暂存重提、徒增往返。
 - 每实施波次（一批相关改动）收口前必须经唯一终验入口 `npm run test:final-gate`（三段链：checks→mcp→build-agents --check）或其对本波全部改动的等价重跑；局部套件绿、单文件 selftest 绿一律不算收口，不得据此宣布完成或派发下游审查。
 
 ## 五、报告与交付语义
