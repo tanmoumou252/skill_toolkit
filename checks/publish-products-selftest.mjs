@@ -1705,4 +1705,53 @@ if (typeof pubMod.projectPackageBytes === 'function') {
   }
 }
 
+// 42) EOL 归一单源：dev 工作树 CRLF / products 检出 LF 收敛为同一 LF 口径（.gitattributes eol=lf）。
+//   期望值溯源：manifest 记归一后 LF 字节的 sha256、products 落地 LF、真实手改仍 fail-closed。
+{
+  const { normalizeEol } = await import('./publish-products.mjs');
+  const { normalizeEol: parityNormalizeEol } = await import('./branch-parity.mjs');
+  check('publish-eol-normalize-single-source', parityNormalizeEol === normalizeEol, 'branch-parity must reuse publish-products normalizeEol');
+
+  const lfText = 'line1\nline2\n';
+  const crlfText = 'line1\r\nline2\r\n';
+  const dev = mkTree([SENTINEL, ...SMALL]);
+  const base = mkTree([]); const tgt = path.join(base, 'products'); fs.mkdirSync(tgt, { recursive: true });
+  for (const f of SMALL) fs.writeFileSync(path.join(dev, f), crlfText);
+  const r1 = publish({ devRoot: dev, targetRoot: tgt, deliverables: SMALL });
+  const landed1 = SMALL.every((f) => fs.readFileSync(path.join(tgt, f), 'utf8') === lfText);
+  const man1 = JSON.parse(fs.readFileSync(path.join(tgt, 'PRODUCTS-MANIFEST.json'), 'utf8'));
+  const sha1 = SMALL.every((f) => man1.deliverables.find((d) => d.path === f)?.sha256 === sha256hex(lfText));
+  check('publish-eol-crlf-dev-normalized-on-write', r1.ok === true && landed1 && sha1, JSON.stringify({ r1, landed1, sha1 }));
+
+  // 目标残留 CRLF（旧工作树字节）而 dev 与基线为 LF：不误判手改，且重写为归一 LF。
+  for (const f of SMALL) fs.writeFileSync(path.join(dev, f), lfText);
+  for (const f of SMALL) fs.writeFileSync(path.join(tgt, f), crlfText);
+  const r2 = publish({ devRoot: dev, targetRoot: tgt, deliverables: SMALL });
+  const landed2 = SMALL.every((f) => fs.readFileSync(path.join(tgt, f), 'utf8') === lfText);
+  check('publish-eol-crlf-target-normalized-not-flagged', r2.ok === true && landed2, JSON.stringify({ r2, landed2 }));
+
+  // 真实内容手改仍 fail-closed（归一化不放宽 non-dev-source 闸）。
+  const edited = path.join(tgt, 'LICENSE');
+  fs.writeFileSync(edited, 'hand-edited-main\n');
+  const r3 = publish({ devRoot: dev, targetRoot: tgt, deliverables: SMALL });
+  const preserved = fs.readFileSync(edited, 'utf8') === 'hand-edited-main\n';
+  check('publish-eol-normalize-keeps-manual-edit-refusal', r3.ok === false && (r3.rejected || []).some((x) => x.reason === 'non-dev-source') && preserved, JSON.stringify({ r3, preserved }));
+  fs.rmSync(dev, { recursive: true, force: true }); fs.rmSync(base, { recursive: true, force: true });
+}
+
+// 43) 二进制（前 8000 字节含 NUL）即使含 CRLF 字节序列也不得被 EOL 归一改写。
+{
+  const bin = Buffer.from([0x00, 0x0d, 0x0a, 0x41, 0x00, 0x0d, 0x0a]);
+  const dev = mkTree([SENTINEL, ...SMALL]);
+  const base = mkTree([]); const tgt = path.join(base, 'products'); fs.mkdirSync(tgt, { recursive: true });
+  fs.writeFileSync(path.join(dev, 'LICENSE'), bin);
+  fs.writeFileSync(path.join(dev, 'mcp/ledger-scan-core.cjs'), 'x');
+  const res = publish({ devRoot: dev, targetRoot: tgt, deliverables: SMALL });
+  const landed = fs.readFileSync(path.join(tgt, 'LICENSE')).equals(bin);
+  const man = JSON.parse(fs.readFileSync(path.join(tgt, 'PRODUCTS-MANIFEST.json'), 'utf8'));
+  const shaOk = man.deliverables.find((d) => d.path === 'LICENSE')?.sha256 === sha256hex(bin);
+  check('publish-eol-binary-preserved', res.ok === true && landed && shaOk, JSON.stringify({ res, landed, shaOk }));
+  fs.rmSync(dev, { recursive: true, force: true }); fs.rmSync(base, { recursive: true, force: true });
+}
+
 process.exit(failures === 0 ? 0 : 1);

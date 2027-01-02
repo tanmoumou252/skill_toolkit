@@ -7,7 +7,10 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { DELIVERABLES, DIVERGENT_FILES, projectPackageBytes, projectDerivedBytes, CODERABBIT_MAIN_FORBIDDEN_FILTERS } from './publish-products.mjs';
+import { DELIVERABLES, DIVERGENT_FILES, projectPackageBytes, projectDerivedBytes, CODERABBIT_MAIN_FORBIDDEN_FILTERS, normalizeEol } from './publish-products.mjs';
+
+// EOL 归一单源复用（publish 与 branch-parity 消费同一函数，引用同一性由 selftest 钉住）。
+export { normalizeEol };
 
 // 二象分歧文件清单单一权威源＝publish-products.mjs 的 DIVERGENT_FILES（依赖方向固定为
 //   branch-parity → publish-products 单向；历史上本文件曾另有同语义本地声明，靠交叉夹具防漂移，
@@ -77,21 +80,6 @@ const stripSlash = (rel) => rel.replace(/\/+$/, '');
 
 function readText(abs) {
   try { return fs.readFileSync(abs, 'utf8'); } catch { return null; }
-}
-
-// 文本 CRLF→LF 归一（消除 checkout EOL 噪声：同一 LF blob 因 autocrlf/eol 在两处落地不同字节）；
-// 二进制（前 8000 字节含 NUL）原样比较。publish 为逐字节复制，故真实漂移不会只体现为 EOL 差异。
-function normalizeEol(buf) {
-  const probe = buf.subarray(0, Math.min(buf.length, 8000));
-  if (probe.includes(0)) return buf;
-  const out = Buffer.allocUnsafe(buf.length);
-  let o = 0;
-  for (let i = 0; i < buf.length; i += 1) {
-    if (buf[i] === 0x0d && buf[i + 1] === 0x0a) continue; // drop CR of CRLF, keep LF
-    out[o] = buf[i];
-    o += 1;
-  }
-  return out.subarray(0, o);
 }
 
 function contentEquals(a, b) {

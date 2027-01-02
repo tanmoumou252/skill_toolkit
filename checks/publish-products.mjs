@@ -247,6 +247,24 @@ const stripSlash = (rel) => rel.replace(/\/+$/, '');
 const normRelPath = (rel) => String(rel).replace(/\\/g, '/').replace(/^(\.\/)+/, '').replace(/\/\.(?=\/|$)/g, '').replace(/\/{2,}/g, '/');
 const sha256 = (buf) => crypto.createHash('sha256').update(buf).digest('hex');
 
+// 文本 EOL 归一单源（CRLF→LF；前 8000 字节含 NUL 的二进制原样透传）——对齐 .gitattributes
+//   的 eol=lf 入库口径：dev 工作树在 core.autocrlf=true 下可能落地 CRLF，而 products
+//   提交时按 eol=lf 归一为 LF blob、检出亦为 LF。publish 的写盘、三方摘要与回读校验
+//   一律消费归一字节，消除「dev CRLF / products LF」导致的 non-dev-source 假阳性；
+//   branch-parity.mjs 的 contentEquals 复用本函数，保证发布与对账同口径。
+export function normalizeEol(buf) {
+  const probe = buf.subarray(0, Math.min(buf.length, 8000));
+  if (probe.includes(0)) return buf;
+  const out = Buffer.allocUnsafe(buf.length);
+  let o = 0;
+  for (let i = 0; i < buf.length; i += 1) {
+    if (buf[i] === 0x0d && buf[i + 1] === 0x0a) continue; // drop CR of CRLF, keep LF
+    out[o] = buf[i];
+    o += 1;
+  }
+  return out.subarray(0, o);
+}
+
 // dev 源链接校验（fail-closed）：自 devRoot 起逐段 lstat——既有段必须为非符号链接目录，
 //   末件必须非链接且 isFile（FIFO/设备/目录形态一律拒）。ENOENT 段放行（expandFiles 判缺）。
 //   junction 以 lstatSync().isSymbolicLink() 检测。TOCTOU（校验后、读取前被换）超出本修范围，
@@ -740,7 +758,7 @@ function publishOnce({ devRoot, targetRoot, deliverables = DELIVERABLES, devMark
     const rr = readRegularFile(tgtAbs);
     if (!rr.ok && rr.code === 'missing') continue; // 目标已不在场——无需动作
     if (!rr.ok) { rejected.push({ path: f, reason: 'retired-read-failed:' + rr.code }); continue; }
-    const tgtShaR = sha256(rr.buf);
+    const tgtShaR = sha256(normalizeEol(rr.buf));
     retiredDigest.set(f, tgtShaR); // 规划期校验摘要——retired 段双摘要证据之一。
     // 非读取类判定不变；journal 归属作为与基线并列的删除依据（双摘要形态：
     //   retired.target=规划期已验证目标摘要，供在场字节验证）。
@@ -761,7 +779,9 @@ function publishOnce({ devRoot, targetRoot, deliverables = DELIVERABLES, devMark
     planned.push({ f, devBytes, plannedExists: tgtExists, plannedSha: tgtSha });
   };
   for (const f of files) {
-    const rawDevBytes = fs.readFileSync(path.join(devRoot, toOs(f)));
+    // EOL 归一先于派生改写——dev 工作树的 CRLF 与 products 检出的 LF 在摘要与写盘前
+    //   收敛为同一 LF 口径（与 .gitattributes 的 eol=lf 一致）；二进制原样透传。
+    const rawDevBytes = normalizeEol(fs.readFileSync(path.join(devRoot, toOs(f))));
     // 包投影改写与派生改写统一在摘要计算前完成——manifest sha、journal 待写摘要、
     // 写盘与回读校验一律消费改写后字节（三方一致）；非命中 rel 返回同一 Buffer 零变化。
     const devBytes = projectDerivedBytes(f, projectPackageBytes(f, rawDevBytes));
@@ -777,7 +797,7 @@ function publishOnce({ devRoot, targetRoot, deliverables = DELIVERABLES, devMark
       continue;
     }
     const tgtExists = tgtRead.ok;
-    const tgtSha = tgtExists ? sha256(tgtRead.buf) : null;
+    const tgtSha = tgtExists ? sha256(normalizeEol(tgtRead.buf)) : null;
     tgtDigest.set(f, tgtSha);
     if (manifest === null) {
       // 首轮：按"创建"处理——缺失或内容不同则写，记录基线。
@@ -831,7 +851,9 @@ function publishOnce({ devRoot, targetRoot, deliverables = DELIVERABLES, devMark
       }
       rejected.push({ path: f, reason: 'non-dev-source' }); continue; // main 被手改
     }
-    if (tgtSha === devSha) continue; // 已同步
+    // 已同步须同时满足归一摘要与落地字节一致——目标残留 CRLF 时仍重写为归一 LF，
+    //   保证 products 工作树字节与 manifest 登记摘要字面相符（且幂等，不会反复写）。
+    if (tgtSha === devSha && tgtRead.buf.equals(devBytes)) continue;
     planWrite(f, devBytes, tgtExists, tgtSha); // dev 前进且 main 未动 → 应用
   }
   if (rejected.length > 0) return { ok: false, rejected }; // fail-closed：不写任何字节
@@ -905,7 +927,7 @@ function publishOnce({ devRoot, targetRoot, deliverables = DELIVERABLES, devMark
   for (const { f, plannedExists, plannedSha } of planned) {
     const recheck = readRegularFile(path.join(targetRoot, toOs(f)));
     const existsNow = recheck.ok;
-    const shaNow = existsNow ? sha256(recheck.buf) : null;
+    const shaNow = existsNow ? sha256(normalizeEol(recheck.buf)) : null;
     if (!recheck.ok && recheck.code !== 'missing') {
       return { ok: false, rejected: [{ path: f, reason: 'target-changed-before-write:' + recheck.code }] };
     }
@@ -925,7 +947,7 @@ function publishOnce({ devRoot, targetRoot, deliverables = DELIVERABLES, devMark
       const cur = readRegularFile(tgtAbs);
       if (!cur.ok && cur.code === 'missing') continue;
       if (!cur.ok) return { ok: false, rejected: [{ path: f, reason: 'retired-delete-failed' }] };
-      const curSha = sha256(cur.buf);
+      const curSha = sha256(normalizeEol(cur.buf));
       if (curSha !== prevSha.get(f)) return { ok: false, rejected: [{ path: f, reason: 'retired-modified' }] };
       fs.unlinkSync(tgtAbs);
     } catch (e) {
@@ -940,7 +962,7 @@ function publishOnce({ devRoot, targetRoot, deliverables = DELIVERABLES, devMark
   for (const { f, devBytes } of planned) {
     // 写后回读走普通文件守卫——missing/类型不合法/读取失败同归 write-verify-failed。
     const rb = readRegularFile(path.join(targetRoot, toOs(f)));
-    if (!rb.ok || sha256(rb.buf) !== sha256(devBytes)) return { ok: false, rejected: [{ path: f, reason: 'write-verify-failed' }] };
+    if (!rb.ok || sha256(normalizeEol(rb.buf)) !== sha256(devBytes)) return { ok: false, rejected: [{ path: f, reason: 'write-verify-failed' }] };
   }
   for (const { f } of normalRetiring) {
     const tgtAbs = path.join(targetRoot, toOs(f));
@@ -952,7 +974,7 @@ function publishOnce({ devRoot, targetRoot, deliverables = DELIVERABLES, devMark
       const cur = readRegularFile(tgtAbs);
       if (!cur.ok && cur.code === 'missing') continue; // 已不在场——竞态删除幂等放行
       if (!cur.ok) return { ok: false, rejected: [{ path: f, reason: 'retired-delete-failed' }] };
-      const curSha = sha256(cur.buf);
+      const curSha = sha256(normalizeEol(cur.buf));
       // 双摘要验证：基线摘要验证基线，journal.retired[f].target（规划期已验证目标摘要）
       //   验证仍在场文件字节；缺证据的在场修改仍拒绝。
       const retiredTargetEvidence = journal && journal.retired && typeof journal.retired === 'object'
