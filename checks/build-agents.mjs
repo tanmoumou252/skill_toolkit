@@ -17,7 +17,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { CLAUSES, PLATFORMS } from './registry.mjs';
+import { CLAUSES, PLATFORMS, parseCodebuddyFrontmatter, codebuddyToolAllowed, isCodebuddyReviewerPath, CODEBUDDY_REVIEWER_MCP_TOOL } from './registry.mjs';
 import { parseFrontmatter, scanFences, fenceAllClosedFailures, finalNewlineFailures, headingNoSkipFailures, riskVisibleLines, riskBodyUnparsable } from './invariants.mjs';
 import { loadGovernanceSchema, runtimePackName, runtimePackPath, schemaSlots } from './governance-schema.mjs';
 import { DELIVERABLES } from './publish-products.mjs';
@@ -54,6 +54,26 @@ export function renderShellDenyEntries(keys) {
     out.push('  - action: shell\n    resource: "' + k.replace(/\\/g, '\\\\').replace(/"/g, '\\"') + '"\n    effect: deny');
   }
   return out.join('\n');
+}
+
+export function assertCodebuddyFrontmatter(fmText, outPath) {
+  const { tools, scalars } = parseCodebuddyFrontmatter(fmText);
+  const manual = scalars.agentMode === 'manual';
+  for (const t of tools) {
+    if (!codebuddyToolAllowed(t, scalars.agentMode, outPath)) {
+      throw new Error('build-codebuddy-tool-alignment: 非法工具名或越权 MCP 项 ' + t + ' @ ' + outPath);
+    }
+  }
+  if (manual && (Object.prototype.hasOwnProperty.call(scalars, 'mcpServers')
+      || tools.some((t) => t.startsWith('mcp__')))) {
+    throw new Error('build-codebuddy-manual-mcp-isolation: manual agent 禁止 mcpServers/mcp__* @ ' + outPath);
+  }
+  if (isCodebuddyReviewerPath(outPath) && !manual) {
+    if (scalars.mcpServers !== 'plan-governor-subagent'
+        || !tools.includes(CODEBUDDY_REVIEWER_MCP_TOOL)) {
+      throw new Error('build-codebuddy-reviewer-mcp-binding: reviewer 须仅绑 subagent 实例 @ ' + outPath);
+    }
+  }
 }
 
 // 版本戳模板：hash 由 CLI 层传入；build 保持纯函数（不读盘、不依赖环境），selftest 注入固定 mark 断言 golden 确定性。
@@ -257,6 +277,9 @@ export function build(spec, profiles, clauses = CLAUSES, generatedMark = GENERAT
         }
       }
       seenPaths.add(seenKey);
+      if (platform === 'codebuddy' && f.frontmatter) {
+        assertCodebuddyFrontmatter(String(f.frontmatter), outPath);
+      }
       const missing = (f.blocks || []).filter((id) => !blockById.has(id));
       if (missing.length > 0) throw new Error('build: manifest 引用缺失块: ' + missing.join(','));
       if (!f.runtimeProfile) {

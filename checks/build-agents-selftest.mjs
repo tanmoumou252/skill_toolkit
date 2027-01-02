@@ -203,7 +203,10 @@ assertCheck('codebuddy-use-skill-static-parity', () => {
     'codebuddy/agents/pr-reviewer-sp.md'
   ]) {
     const text = fs.readFileSync(path.join(selftestRoot, output), 'utf8');
-    assert.match(text, /^tools:[^\n]*\buse_skill\b[^\n]*$/m, output + ' must declare use_skill in frontmatter tools');
+    // 升级后客户端（tencent-cloud.coding-copilot）规范契约：frontmatter tools 为 YAML 块列表，
+    // 工具名走客户端规范名（use_skill 的规范名即 Skill；canonicalizeSubagentToolNames 映射表可证）。
+    assert.match(text, /^tools:\n(?:[ ]{2}- [^\n]+\n)+/m, output + ' tools must be a YAML block list');
+    assert.match(text, /^[ ]{2}- Skill$/m, output + ' must declare Skill (canonical use_skill) in frontmatter tools');
     assert.ok(text.includes(loaderText), output + ' must render schema loader text');
   }
   const packName = runtimePackName('codebuddy', 'plan-writer');

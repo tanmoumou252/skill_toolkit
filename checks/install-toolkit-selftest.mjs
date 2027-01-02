@@ -150,5 +150,29 @@ check('installer-jsonc-balanced-object-extraction', /function\s+Get-BalancedJson
 check('installer-jsonc-structured-hit-fn', /function\s+Get-JsoncPermissionResidualHits\b/.test(src));
 check('installer-jsonc-no-fixed-length-window', !/\[\\s\\S\]\{0,200\}/.test(src));
 
+// 16) CodeBuddy 手动智能体插件源、内容哈希版本与旧版本缓存清理
+check('installer-manual-agent-functions-present',
+  /function\s+Install-ManualAgentPlugin\b/.test(src) &&
+  /function\s+Sync-ManualAgentMarketplace\b/.test(src) &&
+  /function\s+Remove-StaleManualAgentCache\b/.test(src) &&
+  /function\s+Get-ManualAgentPluginVersion\b/.test(src));
+check('installer-manual-agent-plugin-package-shape',
+  /custom-manual-agent/.test(src) && /\.codebuddy-plugin/.test(src) && /plugin\.json/.test(src) &&
+  /settings\.json/.test(src) && /marketplace\.json/.test(src) && /settingsJson[\s\S]{0,200}agent\s*=\s*\$name/.test(src));
+check('installer-manual-agent-content-hash-version',
+  /Get-ManualAgentPluginVersion/.test(src) && /Get-FileHash[\s\S]{0,200}SHA256/.test(src) && /ToUInt32/.test(src));
+check('installer-manual-agent-routes-by-agentmode',
+  /agentMode:/.test(src) && /manual/.test(src) && /Install-ManualAgentPlugin -Source/.test(src));
+check('installer-manual-agent-shadow-file-removed',
+  /staleAgentFile/.test(src) && /Remove-Item -LiteralPath \$staleAgentFile -Force/.test(src) &&
+  /GENERATED from spec@/.test(src) && /Write-Warning/.test(src));
+check('installer-manual-agent-stale-cache-cleanup',
+  /Remove-StaleManualAgentCache -TargetRoot/.test(src) && /installed_plugins\.json/.test(src) &&
+  /\.orphaned_at/.test(src) && /keepPaths/.test(src) && /ledgerOk/.test(src));
+check('installer-manual-agent-cache-orphan-only',
+  /if \(-not \(Test-Path -LiteralPath \$orphanMarker -PathType Leaf\)\) \{ continue \}/.test(src) &&
+  /keepPaths\.ContainsKey\(\$full\.ToLowerInvariant\(\)\)\) \{ continue \}[\s\S]{0,240}Remove-Item -LiteralPath \$versionDir\.FullName -Recurse -Force/.test(src) &&
+  !/\$isManaged -and -not \$ledgerOk/.test(src));
+
 console.log(failures === 0 ? 'INSTALL-TOOLKIT-SELFTEST ALL OK' : 'INSTALL-TOOLKIT-SELFTEST FAILURES=' + failures);
 process.exit(failures === 0 ? 0 : 1);

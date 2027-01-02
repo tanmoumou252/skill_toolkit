@@ -20,6 +20,10 @@ import {
   GATES,
   PAIRED,
   REQUIRED_IDENTIFIERS,
+  codebuddyToolAllowed,
+  isCodebuddyReviewerPath,
+  parseCodebuddyFrontmatter,
+  CODEBUDDY_REVIEWER_MCP_TOOL,
   SIZE_BUDGET,
   SIZE_BUDGET_EXEMPT,
   skillSizeBudgetKey,
@@ -55,6 +59,9 @@ export const STRUCTURAL_IDS = [
   'frontmatter-terminated',
   'frontmatter-keys-whitelist',
   'frontmatter-keys-required',
+  'codebuddy-official-tool-name',
+  'codebuddy-manual-mcp-isolation',
+  'codebuddy-reviewer-subagent-binding',
   'platform-key-leak',
   'kilocode-m2-no-edit-key',
   'kilocode-m7-bash-must-be-map',
@@ -715,6 +722,38 @@ function checkRequiredSkills(files, push) {
   }
 }
 
+// —— CodeBuddy 官方工具对齐（结构化面）：官方字典 / manual 禁 MCP / reviewer 仅绑 subagent。
+// tools 列表解析共用 registry 的 parseCodebuddyFrontmatter（parseYamlish 对 `- item` 行失明）。
+export function codebuddyToolAlignmentFailures(files) {
+  const out = [];
+  for (const f of files) {
+    const cls = classify(f.path);
+    if (!cls || cls.id !== 'platform-agent' || platformOf(f.path) !== 'codebuddy') continue;
+    const fm = parseFrontmatter(f.text);
+    if (!fm.present || !fm.terminated) continue;
+    const { tools, scalars } = parseCodebuddyFrontmatter(
+      String(f.text).split(/\r?\n/).slice(1, fm.endLine - 1).join('\n'),
+    );
+    const manual = scalars.agentMode === 'manual';
+    for (const t of tools) {
+      if (!codebuddyToolAllowed(t, scalars.agentMode, f.path)) {
+        out.push({ id: 'codebuddy-official-tool-name', path: f.path, msg: '非法工具名: ' + t });
+      }
+    }
+    if (manual && (Object.prototype.hasOwnProperty.call(scalars, 'mcpServers')
+        || tools.some((t) => t.startsWith('mcp__')))) {
+      out.push({ id: 'codebuddy-manual-mcp-isolation', path: f.path, msg: 'manual agent 不得声明 mcpServers/mcp__*' });
+    }
+    if (isCodebuddyReviewerPath(f.path) && !manual) {
+      if (scalars.mcpServers !== 'plan-governor-subagent'
+          || !tools.includes(CODEBUDDY_REVIEWER_MCP_TOOL)) {
+        out.push({ id: 'codebuddy-reviewer-subagent-binding', path: f.path, msg: 'reviewer 须仅绑 plan-governor-subagent' });
+      }
+    }
+  }
+  return out;
+}
+
 // leaseScanFiles＝租约占用闸专用文件集（缺省回落 files）：run.mjs 将 mcp 根源文件显式注入，
 // 使名义扫描面（LEASE_TOKEN_FILE_RE 含 mcp）真实可达；其余闸门仍只消费 files（文档类判据
 // 不施加于代码文件）。
@@ -964,5 +1003,6 @@ export function runAll(files, leaseScanFiles = files) {
 
   checkRequiredSkills(files, push);
   checkRuntimeRouting(files, push);
+  for (const s of codebuddyToolAlignmentFailures(files)) push(s.id, s.path, s.msg);
   return v;
 }

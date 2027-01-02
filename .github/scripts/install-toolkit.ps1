@@ -271,6 +271,171 @@ function Get-AgentToolGrantState {
     return 'neutralized'                           # 标量 deny/ask：M1 优先级覆盖，jsonc allow 惯性
 }
 
+function Get-ManualAgentPluginVersion {
+    param(
+        [Parameter(Mandatory)][string] $AgentMdPath,
+        [Parameter(Mandatory)][string] $Description
+    )
+    $fileHash = (Get-FileHash -LiteralPath $AgentMdPath -Algorithm SHA256).Hash
+    $sha = [System.Security.Cryptography.SHA256]::Create()
+    try {
+        $bytes = [System.Text.Encoding]::UTF8.GetBytes($fileHash + '|' + $Description)
+        $digest = $sha.ComputeHash($bytes)
+    }
+    finally {
+        $sha.Dispose()
+    }
+    $hex = ([System.BitConverter]::ToString($digest) -replace '-', '')
+    $number = [Convert]::ToUInt32($hex.Substring(0, 8), 16)
+    return ('1.0.{0}' -f $number)
+}
+
+function Get-AgentFrontmatterValue {
+    param(
+        [Parameter(Mandatory)][string] $Text,
+        [Parameter(Mandatory)][string] $Key
+    )
+    $fm = [regex]::Match($Text, '(?ms)\A---\r?\n(.*?)\r?\n---(?:\r?\n|$)')
+    if (-not $fm.Success) { return $null }
+    $km = [regex]::Match($fm.Groups[1].Value, ('(?m)^' + [regex]::Escape($Key) + '\s*:\s*(.+?)\s*$'))
+    if (-not $km.Success) { return $null }
+    $value = $km.Groups[1].Value.Trim()
+    if ($value.Length -ge 2 -and (($value.StartsWith('"') -and $value.EndsWith('"')) -or ($value.StartsWith("'") -and $value.EndsWith("'")))) {
+        $value = $value.Substring(1, $value.Length - 2)
+    }
+    return $value
+}
+
+function Install-ManualAgentPlugin {
+    param(
+        [Parameter(Mandatory)][string] $Source,
+        [Parameter(Mandatory)][string] $ManualRoot
+    )
+    $name = [System.IO.Path]::GetFileNameWithoutExtension($Source)
+    $pluginsRoot = Join-Path $ManualRoot 'plugins'
+    $pluginDir = Join-Path $pluginsRoot $name
+    $agentDir = Join-Path $pluginDir 'agents'
+    $metaDir = Join-Path $pluginDir '.codebuddy-plugin'
+    foreach ($dir in @($agentDir, $metaDir)) {
+        if (-not (Test-Path -LiteralPath $dir -PathType Container)) {
+            New-Item -ItemType Directory -Path $dir -Force | Out-Null
+        }
+    }
+    $agentDest = Join-Path $agentDir ($name + '.md')
+    Copy-FileChecked -Source $Source -Destination $agentDest
+    $srcHash = (Get-FileHash -LiteralPath $Source -Algorithm SHA256).Hash
+    $dstHash = (Get-FileHash -LiteralPath $agentDest -Algorithm SHA256).Hash
+    if ($srcHash -ne $dstHash) { throw "Copied manual agent content differs from source: $name" }
+    $raw = Get-Content -LiteralPath $agentDest -Raw
+    $description = Get-AgentFrontmatterValue -Text $raw -Key 'description'
+    if (-not $description) { $description = "CodeBuddy custom manual agent: $name" }
+    $version = Get-ManualAgentPluginVersion -AgentMdPath $agentDest -Description $description
+    $utf8 = New-Object System.Text.UTF8Encoding($false)
+    $pluginJsonPath = Join-Path $metaDir 'plugin.json'
+    $pluginJson = [ordered]@{
+        name = $name
+        version = $version
+        description = $description
+        author = [ordered]@{ name = 'CodeBuddy Custom Agent' }
+        agents = @('./agents/' + $name + '.md')
+        keywords = @('custom-manual-agent')
+    } | ConvertTo-Json -Depth 6
+    [System.IO.File]::WriteAllText($pluginJsonPath, $pluginJson + "`n", $utf8)
+    $settingsPath = Join-Path $pluginDir 'settings.json'
+    $settingsJson = ([ordered]@{ agent = $name } | ConvertTo-Json -Depth 3)
+    [System.IO.File]::WriteAllText($settingsPath, $settingsJson + "`n", $utf8)
+    return [pscustomobject]@{
+        Name = $name
+        PluginDir = $pluginDir
+        Version = $version
+        Description = $description
+    }
+}
+
+function Sync-ManualAgentMarketplace {
+    param(
+        [Parameter(Mandatory)][string] $ManualRoot,
+        [Parameter(Mandatory)][object[]] $Plugins
+    )
+    $metaDir = Join-Path $ManualRoot '.codebuddy-plugin'
+    if (-not (Test-Path -LiteralPath $metaDir -PathType Container)) {
+        New-Item -ItemType Directory -Path $metaDir -Force | Out-Null
+    }
+    $manifestPath = Join-Path $metaDir 'marketplace.json'
+    $entries = @()
+    if (Test-Path -LiteralPath $manifestPath -PathType Leaf) {
+        $parsed = Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json
+        if ($null -ne $parsed -and $null -ne $parsed.PSObject.Properties['plugins']) {
+            $existing = $parsed.plugins
+            if ($null -ne $existing) { $entries = @($existing) }
+        }
+    }
+    $managed = @($Plugins | ForEach-Object { $_.Name })
+    $kept = @($entries | Where-Object { $managed -notcontains $_.name })
+    $added = @($Plugins | ForEach-Object {
+        [ordered]@{ name = $_.Name; source = './plugins/' + $_.Name; description = $_.Description }
+    })
+    $manifest = [ordered]@{
+        name = 'manual-agents'
+        description = 'Manual agents marketplace (local)'
+        plugins = @(@($kept) + $added)
+    } | ConvertTo-Json -Depth 8
+    $utf8 = New-Object System.Text.UTF8Encoding($false)
+    [System.IO.File]::WriteAllText($manifestPath, $manifest + "`n", $utf8)
+}
+
+function Remove-StaleManualAgentCache {
+    param(
+        [Parameter(Mandatory)][string] $TargetRoot,
+        [Parameter(Mandatory)][string[]] $ManagedNames
+    )
+    $codeBuddyRoot = Join-Path $TargetRoot '.codebuddy'
+    $cacheRoot = Join-Path (Join-Path (Join-Path $codeBuddyRoot 'plugins') 'cache') 'manual-agents'
+    if (-not (Test-Path -LiteralPath $cacheRoot -PathType Container)) { return 0 }
+    $keepPaths = @{}
+    $ledgerOk = $false
+    $installedPath = Join-Path (Join-Path $codeBuddyRoot 'plugins') 'installed_plugins.json'
+    if (Test-Path -LiteralPath $installedPath -PathType Leaf) {
+        try {
+            $installed = Get-Content -LiteralPath $installedPath -Raw | ConvertFrom-Json
+            $ledgerOk = $true
+            if ($null -ne $installed -and $null -ne $installed.PSObject.Properties['plugins']) {
+                foreach ($entry in $installed.plugins.PSObject.Properties) {
+                    foreach ($record in @($entry.Value)) {
+                        if ($null -ne $record -and $null -ne $record.PSObject.Properties['installPath']) {
+                            $full = [System.IO.Path]::GetFullPath([string]$record.installPath)
+                            $keepPaths[$full.ToLowerInvariant()] = $true
+                        }
+                    }
+                }
+            }
+        }
+        catch {
+            throw "installed_plugins.json 无法解析，拒绝清理 manual-agent 缓存：$installedPath"
+        }
+    }
+    else {
+        Write-Warning ("installed_plugins.json 缺失，跳过管理插件旧版本清理（仅清理 .orphaned_at 孤儿版本）：{0}" -f $installedPath)
+    }
+    $removed = 0
+    foreach ($pluginDir in @(Get-ChildItem -LiteralPath $cacheRoot -Directory -Force)) {
+        foreach ($versionDir in @(Get-ChildItem -LiteralPath $pluginDir.FullName -Directory -Force)) {
+            $full = [System.IO.Path]::GetFullPath($versionDir.FullName)
+            # T1 删除面收窄（账本登记版本目录零误删）：删除授权＝非账本登记 ∧ 宿主显式 .orphaned_at 孤儿标记。
+            #   宿主仅在卸载后打孤儿标记，与安装事务并发交错的新登记目录不带标记，
+            #   天然免疫「账本快照—删除」竞争；不再以 $keepPaths 快照单独授权删除（TOCTOU 已消除）。
+            if ($ledgerOk -and $keepPaths.ContainsKey($full.ToLowerInvariant())) { continue }
+            $orphanMarker = Join-Path $versionDir.FullName '.orphaned_at'
+            if (-not (Test-Path -LiteralPath $orphanMarker -PathType Leaf)) { continue }
+            Remove-Item -LiteralPath $versionDir.FullName -Recurse -Force
+            $removed += 1
+        }
+        $remaining = @(Get-ChildItem -LiteralPath $pluginDir.FullName -Force)
+        if ($remaining.Count -eq 0) { Remove-Item -LiteralPath $pluginDir.FullName -Force }
+    }
+    return $removed
+}
+
 try {
     $scriptRoot = Get-FullPath -Path $PSScriptRoot
     $residualFailures = 0
@@ -376,8 +541,37 @@ try {
         if (-not (Test-Path -LiteralPath $targetAgents -PathType Container)) {
             New-Item -ItemType Directory -Path $targetAgents -Force | Out-Null
         }
+        $manualAgentPlugins = @()
         foreach ($agentFile in @(Get-ChildItem -LiteralPath $operation.SourceAgents -File -Force)) {
-            Copy-FileChecked -Source $agentFile.FullName -Destination (Join-Path $targetAgents $agentFile.Name)
+            $isManualAgent = $false
+            if ($operation.Name -eq 'CodeBuddy') {
+                $agentRaw = Get-Content -LiteralPath $agentFile.FullName -Raw
+                $isManualAgent = [regex]::Match($agentRaw, '(?m)^agentMode:\s*manual\s*$').Success
+            }
+            if ($isManualAgent) {
+                $manualRoot = Join-Path $operation.TargetRoot 'manual-agents'
+                $manualAgentPlugins += (Install-ManualAgentPlugin -Source $agentFile.FullName -ManualRoot $manualRoot)
+                $staleAgentFile = Join-Path $targetAgents $agentFile.Name
+                if (Test-Path -LiteralPath $staleAgentFile -PathType Leaf) {
+                    $staleRaw = Get-Content -LiteralPath $staleAgentFile -Raw
+                    if ($staleRaw -match '(?m)^<!-- GENERATED from spec@') {
+                        Remove-Item -LiteralPath $staleAgentFile -Force
+                        Write-Output ("CodeBuddy: removed auto-subagent shadow of manual agent: {0}" -f $staleAgentFile)
+                    }
+                    else {
+                        Write-Warning ("CodeBuddy: skip non-toolkit file without spec stamp: {0}" -f $staleAgentFile)
+                    }
+                }
+            }
+            else {
+                Copy-FileChecked -Source $agentFile.FullName -Destination (Join-Path $targetAgents $agentFile.Name)
+            }
+        }
+        if ($operation.Name -eq 'CodeBuddy' -and $manualAgentPlugins.Count -gt 0) {
+            $manualRoot = Join-Path $operation.TargetRoot 'manual-agents'
+            Sync-ManualAgentMarketplace -ManualRoot $manualRoot -Plugins $manualAgentPlugins
+            $removedStale = Remove-StaleManualAgentCache -TargetRoot $targetRoot -ManagedNames @($manualAgentPlugins | ForEach-Object { $_.Name })
+            Write-Output ("CodeBuddy: manual agents = {0}; removed stale manual-agent cache dirs = {1}" -f (($manualAgentPlugins | ForEach-Object { $_.Name + '@' + $_.Version }) -join ', '), $removedStale)
         }
         # 每平台技能面 = 本平台 runtime pack（4）+ 通用技能（12 或 11）+ ZCode 专属 zcode-plan-first（仅 ZCode）。
         $genericSkills = @($expectedSkills | Where-Object { $_ -ne 'zcode-plan-first' })
@@ -390,6 +584,7 @@ try {
             throw "Expected agents directory is missing: $targetAgents"
         }
         foreach ($item in @(Get-ChildItem -LiteralPath $operation.SourceAgents -File -Force)) {
+            if ($operation.Name -eq 'CodeBuddy' -and ([regex]::Match((Get-Content -LiteralPath $item.FullName -Raw), '(?m)^agentMode:\s*manual\s*$').Success)) { continue }
             $destFile = Join-Path $targetAgents $item.Name
             if (-not (Test-Path -LiteralPath $destFile -PathType Leaf)) {
                 throw "Expected copied file is missing: $destFile"
@@ -422,7 +617,11 @@ try {
         # spec@ 对账：AGENTS.md、agents 目录文件与 runtime pack SKILL.md（含戳文件才入对账域）。
         $residualFailures += (Assert-SpecStampSync -Source $operation.SourceAgentsFile -Installed $targetAgentsFile -Label ($operation.Name + ':AGENTS.md'))
         foreach ($item in @(Get-ChildItem -LiteralPath $operation.SourceAgents -File -Force)) {
-            $residualFailures += (Assert-SpecStampSync -Source $item.FullName -Installed (Join-Path $targetAgents $item.Name) -Label ($operation.Name + ':agents/' + $item.Name))
+            $installedAgent = Join-Path $targetAgents $item.Name
+            if ($operation.Name -eq 'CodeBuddy' -and ([regex]::Match((Get-Content -LiteralPath $item.FullName -Raw), '(?m)^agentMode:\s*manual\s*$').Success)) {
+                $installedAgent = Join-Path $targetRoot ('.codebuddy\manual-agents\plugins\' + $item.BaseName + '\agents\' + $item.Name)
+            }
+            $residualFailures += (Assert-SpecStampSync -Source $item.FullName -Installed $installedAgent -Label ($operation.Name + ':agents/' + $item.Name))
         }
         foreach ($pack in $operation.RuntimePacks) {
             $residualFailures += (Assert-SpecStampSync -Source (Join-Path $sources.Skills (Join-Path $pack 'SKILL.md')) -Installed (Join-Path $targetSkills (Join-Path $pack 'SKILL.md')) -Label ($operation.Name + ':' + $pack))

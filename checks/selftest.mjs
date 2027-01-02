@@ -11,7 +11,7 @@ const unscannedRoots = typeof invariants.unscannedRoots === 'function' ? invaria
 const unlistedSkillDirs = typeof invariants.unlistedSkillDirs === 'function' ? invariants.unlistedSkillDirs : () => [];
 const scanEntryDirNames = typeof invariants.scanEntryDirNames === 'function' ? invariants.scanEntryDirNames : (xs) => xs;
 const allInvariantIds = typeof invariants.allInvariantIds === 'function' ? invariants.allInvariantIds : () => [];
-import { PLATFORMS, CLAUSES, DERIVED_CLAUSES, GATES, SIZE_BUDGET, SIZE_BUDGET_CEILING, SIZE_BUDGET_EXEMPT, REQUIRED_SKILLS, RUNTIME_BUDGET_CEILING, RUNTIME_BUDGET_REFIT } from './registry.mjs';
+import { PLATFORMS, CLAUSES, DERIVED_CLAUSES, GATES, SIZE_BUDGET, SIZE_BUDGET_CEILING, SIZE_BUDGET_EXEMPT, REQUIRED_SKILLS, RUNTIME_BUDGET_CEILING, RUNTIME_BUDGET_REFIT, parseCodebuddyFrontmatter } from './registry.mjs';
 // 闸 C 绿控须对真实交付集钉扎：DELIVERABLES 为发布脚本纯导出（main 守卫隔离，导入无副作用）。
 import { DELIVERABLES } from './publish-products.mjs';
 // 清点器以命名空间导入存取：红灯阶段该模块仅为空桩（零导出），命名导入会因「缺导出」在
@@ -170,15 +170,90 @@ check(
 const leakFm = ['---', 'mode: all', 'description: d', 'options:', '  id: x', 'permission:', '  read: allow', 'agentMode: primary', '---', ''];
 check('platform-key-leak-detected', has([{ path: 'kilocode/agents/plan-writer-sp.md', text: leakFm.join('\n') }], 'platform-key-leak'));
 
-// 7) 必需键缺失 → 检出（codebuddy 缺 mcpServers）：先以完整键集正对照验证该 id 零违反，
+// 7) 必需键缺失 → 检出（codebuddy 缺 tools）：先以完整键集正对照验证该 id 零违反，
 //    再仅缺单一目标键，并断言违规报文点名被删键（不只查违规 id 在场）。
-const cbFm = ['---', 'name: x', 'description: d', 'model: inherit', 'tools: []', 'agentMode: agentic', 'enabled: true', 'enabledAutoRun: true', '---', ''];
+const cbFm = ['---', 'name: x', 'description: d', 'model: inherit', 'agentMode: agentic', 'enabled: true', 'enabledAutoRun: true', 'mcpServers: x', '---', ''];
 {
-  const cbFull = [...cbFm.slice(0, -2), 'mcpServers: x', '---', ''];
+  const cbFull = [...cbFm.slice(0, -2), 'tools:', '  - Read', '---', ''];
   const fmClean = runAll([{ path: 'codebuddy/agents/pr-reviewer-sp.md', text: cbFull.join('\n') }]).filter((v) => v.id === 'frontmatter-keys-required');
   check('frontmatter-keys-required-clean-not-flagged', fmClean.length === 0, JSON.stringify(fmClean));
   const fmMiss = runAll([{ path: 'codebuddy/agents/pr-reviewer-sp.md', text: cbFm.join('\n') }]).filter((v) => v.id === 'frontmatter-keys-required');
-  check('frontmatter-keys-required-detected', fmMiss.length === 1 && fmMiss[0].msg.includes('mcpServers'), fmMiss.length === 1 ? fmMiss[0].msg : 'violations=' + fmMiss.length);
+  check('frontmatter-keys-required-detected', fmMiss.length === 1 && fmMiss[0].msg.includes('tools'), fmMiss.length === 1 ? fmMiss[0].msg : 'violations=' + fmMiss.length);
+}
+
+// 7b) CodeBuddy 官方工具对齐三类反例（Task 0 先 Red：非法名拒产 / manual 禁 MCP / reviewer 绑定）
+{
+  const badToolFm = ['---', 'name: x', 'description: d', 'tools:', '  - Read', '  - read_lints', 'agentMode: agentic', '---', ''].join('\n');
+  let buildThrew = '<no-throw>';
+  try {
+    build({ blocks: [{ id: 'b1', text: 'body' }] }, { codebuddy: { files: [{ output: 'agents/plan-writer-sp.md', runtimeProfile: 'plan-writer', frontmatter: badToolFm, blocks: ['b1'], slots: {} }] } }, [], 'M');
+  } catch (e) { buildThrew = String((e && e.message) || e); }
+  check('build-codebuddy-official-tool-name-red', buildThrew.includes('build-codebuddy-tool-alignment'), buildThrew);
+  const manualMcpFm = ['---', 'name: x', 'description: d', 'tools:', '  - Read', '  - mcp__plan-governor-main__*', 'agentMode: manual', 'mcpServers: plan-governor-main', '---', ''].join('\n');
+  check('codebuddy-manual-mcp-isolation-detected', has([{ path: 'codebuddy/agents/plan-writer-sp.md', text: manualMcpFm }], 'codebuddy-manual-mcp-isolation'));
+  const revBadFm = ['---', 'name: x', 'description: d', 'tools:', '  - Read', 'agentMode: agentic', 'mcpServers: plan-governor-main', '---', ''].join('\n');
+  check('codebuddy-reviewer-subagent-binding-detected', has([{ path: 'codebuddy/agents/plan-reviewer-sp.md', text: revBadFm }], 'codebuddy-reviewer-subagent-binding'));
+}
+
+// 7c) flow 形态单行/多行 tools: [A, B] 不得绕过 build 守卫与 invariants 双闸
+{
+  const flowBadFm = ['---', 'name: x', 'description: d', 'tools: [Read, read_lints]', 'agentMode: agentic', '---', ''].join('\n');
+  let flowThrew = '<no-throw>';
+  try {
+    buildNs.build({ blocks: [{ id: 'b1', text: 'body' }] }, { codebuddy: { files: [{ output: 'agents/plan-writer-sp.md', runtimeProfile: 'plan-writer', frontmatter: flowBadFm, blocks: ['b1'], slots: {} }] } }, [], 'M');
+  } catch (e) { flowThrew = String((e && e.message) || e); }
+  check('build-codebuddy-flow-tool-name-red', flowThrew.includes('build-codebuddy-tool-alignment'), flowThrew);
+  check('codebuddy-flow-tool-name-detected', has([{ path: 'codebuddy/agents/plan-writer-sp.md', text: flowBadFm }], 'codebuddy-official-tool-name'));
+  const flowManualMcpFm = ['---', 'name: x', 'description: d', 'tools: [Read, mcp__plan-governor-main__*]', 'agentMode: manual', '---', ''].join('\n');
+  check('codebuddy-flow-manual-mcp-isolation-detected', has([{ path: 'codebuddy/agents/plan-writer-sp.md', text: flowManualMcpFm }], 'codebuddy-manual-mcp-isolation'));
+  const flowMultiFm = ['---', 'name: x', 'description: d', 'tools: [', '  Read,', '  read_lints', ']', 'agentMode: agentic', '---', ''].join('\n');
+  let flowMultiThrew = '<no-throw>';
+  try {
+    buildNs.build({ blocks: [{ id: 'b1', text: 'body' }] }, { codebuddy: { files: [{ output: 'agents/plan-writer-sp.md', runtimeProfile: 'plan-writer', frontmatter: flowMultiFm, blocks: ['b1'], slots: {} }] } }, [], 'M');
+  } catch (e) { flowMultiThrew = String((e && e.message) || e); }
+  check('build-codebuddy-flow-multi-tool-name-red', flowMultiThrew.includes('build-codebuddy-tool-alignment'), flowMultiThrew);
+  check('codebuddy-flow-multi-tool-name-detected', has([{ path: 'codebuddy/agents/plan-writer-sp.md', text: flowMultiFm }], 'codebuddy-official-tool-name'));
+  const flowUnclosedFm = ['---', 'name: x', 'description: d', 'tools: [Read, read_lints', 'agentMode: agentic', '---', ''].join('\n');
+  check('codebuddy-flow-unclosed-failclosed-detected', has([{ path: 'codebuddy/agents/plan-writer-sp.md', text: flowUnclosedFm }], 'codebuddy-official-tool-name'));
+}
+
+// 7d) 行内注释与引号内 #：块列表尾注释不得误拒，带引号标量的 # 不得被截断
+{
+  const blockCommentOkFm = ['---', 'name: x', 'description: d', 'tools:', '  - Read # 官方直出', 'agentMode: agentic', '---', ''].join('\n');
+  const blockViolations = runAll([{ path: 'codebuddy/agents/plan-writer-sp.md', text: blockCommentOkFm }]);
+  check('codebuddy-block-item-inline-comment-clean', blockViolations.filter((v) => v.id === 'codebuddy-official-tool-name').length === 0, JSON.stringify(blockViolations));
+  let blockCommentThrew = '<no-throw>';
+  try {
+    build({ blocks: [{ id: 'b1', text: 'body' }] }, { codebuddy: { files: [{ output: 'agents/plan-writer-sp.md', runtimeProfile: 'plan-writer', frontmatter: blockCommentOkFm, blocks: ['b1'], slots: {} }] } }, [], 'M');
+  } catch (e) { blockCommentThrew = String((e && e.message) || e); }
+  check('build-codebuddy-block-item-inline-comment-clean', !blockCommentThrew.includes('build-codebuddy-tool-alignment'), blockCommentThrew);
+  const blockCommentBadFm = ['---', 'name: x', 'description: d', 'tools:', '  - read_lints # 非法', 'agentMode: agentic', '---', ''].join('\n');
+  const blockBadViolations = runAll([{ path: 'codebuddy/agents/plan-writer-sp.md', text: blockCommentBadFm }]).filter((v) => v.id === 'codebuddy-official-tool-name');
+  check('codebuddy-block-item-inline-comment-detected', blockBadViolations.length === 1 && blockBadViolations[0].msg === '非法工具名: read_lints', JSON.stringify(blockBadViolations));
+  const quotedHashFm = ['---', 'name: x', 'description: "C# tools"', 'tools: [Read, ReadLints] # 官方直出', 'agentMode: agentic', '---', ''].join('\n');
+  const parsed = parseCodebuddyFrontmatter(quotedHashFm.split(/\r?\n/).slice(1, -2).join('\n'));
+  check('codebuddy-quoted-hash-preserved', parsed.scalars.description === 'C# tools', JSON.stringify(parsed.scalars));
+}
+
+// 7e) 纯注释行插入 tools 块列表中部：不得重置列表状态，subagent 项后经注释再添越权项须被双闸拒绝
+{
+  const commentGapBadFm = ['---', 'name: x', 'description: d', 'tools:',
+    '  - Read', '  - mcp__plan-governor-subagent__*', '# 注释行插入列表中部', '  - mcp__plan-governor-main__*',
+    'agentMode: agentic', 'mcpServers: plan-governor-subagent', '---', ''].join('\n');
+  const gapViolations = runAll([{ path: 'codebuddy/agents/plan-reviewer-sp.md', text: commentGapBadFm }])
+    .filter((v) => v.id === 'codebuddy-official-tool-name');
+  check('codebuddy-comment-gap-tool-detected',
+    gapViolations.length === 1 && gapViolations[0].msg === '非法工具名: mcp__plan-governor-main__*', JSON.stringify(gapViolations));
+  let gapThrew = '<no-throw>';
+  try {
+    build({ blocks: [{ id: 'b1', text: 'body' }] }, { codebuddy: { files: [{ output: 'agents/plan-reviewer-sp.md', runtimeProfile: 'plan-reviewer', frontmatter: commentGapBadFm, blocks: ['b1'], slots: {} }] } }, [], 'M');
+  } catch (e) { gapThrew = String((e && e.message) || e); }
+  check('build-codebuddy-comment-gap-tool-red', gapThrew.includes('build-codebuddy-tool-alignment'), gapThrew);
+  const commentGapOkFm = ['---', 'name: x', 'description: d', 'tools:',
+    '  - Read', '# 官方直出', '  - ReadLints', 'agentMode: agentic', '---', ''].join('\n');
+  const okViolations = runAll([{ path: 'codebuddy/agents/plan-writer-sp.md', text: commentGapOkFm }])
+    .filter((v) => v.id === 'codebuddy-official-tool-name');
+  check('codebuddy-comment-gap-clean-not-flagged', okViolations.length === 0, JSON.stringify(okViolations));
 }
 
 // 8) kilocode 的 edit 写成 map（含嵌套在 permission 下） → 检出
@@ -292,7 +367,7 @@ check(
   has([{ path: 'zcode/agents/plan-writer-subagent-sp.md', text: [...zcFm, '无闸门声明', ''].join('\n') }], 'gate-plan-gate', 'zcode/agents/plan-writer-subagent-sp.md'),
 );
 
-// 14) 平台私有调用标识缺失 → 检出（codebuddy 缺 subagent_name）
+// 14) 平台私有调用标识缺失 → 检出（codebuddy 缺 subagent_type）
 check(
   'identifier-required-detected',
   has([{ path: 'codebuddy/agents/plan-writer-sp.md', text: [...cbFm.slice(0, -2), 'mcpServers: x', '---', '', '本文未声明参数名。', ''].join('\n') }], 'identifier-codebuddy-task-param'),

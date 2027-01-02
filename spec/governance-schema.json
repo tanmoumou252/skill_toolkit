@@ -42,7 +42,7 @@
   },
   "toolInvocation": {
     "kilocode": "plan-governor-<instance>_<tool>",
-    "codebuddy": "mcp_call_tool(serverName, toolName, arguments)",
+    "codebuddy": "mcp__plan-governor-<instance>__<tool>",
     "zcode": "mcp__plan-governor-<instance>__<tool>",
     "openchamber": "plan-governor-<instance>_<tool>"
   },
