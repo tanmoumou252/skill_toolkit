@@ -1,13 +1,13 @@
 // checks/branch-parity.mjs — 二象漂移对账闸（dev 生成器支 vs products 产物支）。
-// 逐路径比 blob：生成 32 件 + 21 badges + MCP 运行时 + 手写 skills + .github/scripts(5) 要求逐字节相同；
-// 允许差异白名单（README/.gitignore/根AGENTS/mcp/README/.coderabbit.yaml/PRODUCTS-MANIFEST）本应不同；
+// 逐路径比 blob：生成 33 件（含 openchamber/agents/build.md）+ 21 badges + MCP 运行时 + 手写 skills + .github/scripts(5) 要求逐字节相同；
+// 允许差异白名单仅 .gitignore（bootstrap 落位）；README/根AGENTS/mcp-README/.coderabbit.yaml 为投影派生件（比对经同源派生函数）；
 // products 支禁带生成器专用面（checks/spec/mcp/tests/dev-only 工作流与脚本）。
 // 纯函数式（吃 root 目录字符串，不假设仓库根），故 selftest 可用合成两分支夹具驱动。
 // 零外部依赖，仅 node:fs / node:path / node:url；交付集单源复用 publish-products.mjs 的 DELIVERABLES。
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { DELIVERABLES, DIVERGENT_FILES, projectPackageBytes } from './publish-products.mjs';
+import { DELIVERABLES, DIVERGENT_FILES, projectPackageBytes, projectDerivedBytes, CODERABBIT_MAIN_FORBIDDEN_FILTERS } from './publish-products.mjs';
 
 // 二象分歧文件清单单一权威源＝publish-products.mjs 的 DIVERGENT_FILES（依赖方向固定为
 //   branch-parity → publish-products 单向；历史上本文件曾另有同语义本地声明，靠交叉夹具防漂移，
@@ -23,14 +23,9 @@ export const FORBIDDEN_IN_PRODUCTS = [
   '.github/scripts/sync-upstream.sh',
 ];
 
-// main 侧 .coderabbit.yaml 不得屏蔽的交付面 path_filters（否则交付面在 main 上不被外部审）。
-export const CODERABBIT_MAIN_FORBIDDEN_FILTERS = [
-  '!kilocode/**',
-  '!codebuddy/**',
-  '!zcode/**',
-  '!openchamber/**',
-  '!skills/runtime-*/**',
-];
+// CODERABBIT_MAIN_FORBIDDEN_FILTERS 单源迁至 publish-products.mjs（与 projectDerivedBytes 同源）；
+//   此处再导出保持消费面不变。
+export { CODERABBIT_MAIN_FORBIDDEN_FILTERS };
 
 // glob 语义判定原语——字面成员判定漏宽 glob（`!*`、`!kilo*ode/**`）屏蔽交付面。
 //   glob→正则：先转义正则特殊符（含 [ ]——minimatch 系字符类不在转义语义内，含方括号的模式
@@ -43,7 +38,7 @@ export const CODERABBIT_DELIVERABLE_SAMPLES = [
   'kilocode/AGENTS.md', 'kilocode/README.md', 'kilocode/agents/plan-writer-sp.md',
   'codebuddy/AGENTS.md', 'codebuddy/README.md', 'codebuddy/agents/plan-writer-sp.md',
   'zcode/AGENTS.md', 'zcode/README.md', 'zcode/agents/plan-writer-sp.md',
-  'openchamber/AGENTS.md', 'openchamber/README.md', 'openchamber/agents/plan-writer-sp.md',
+  'openchamber/AGENTS.md', 'openchamber/README.md', 'openchamber/agents/build.md', 'openchamber/agents/plan-writer-sp.md',
   'skills/runtime-kilocode-execution-governance/SKILL.md',
   'skills/runtime-codebuddy-execution-governance/SKILL.md',
   'skills/runtime-zcode-execution-governance/SKILL.md',
@@ -51,6 +46,7 @@ export const CODERABBIT_DELIVERABLE_SAMPLES = [
   'skills/lean-readme/SKILL.md',
   '.github/scripts/auto-fill-pr.mjs',
   'mcp/plan-governor.js',
+  'mcp/plan-governor-ast.cjs',
 ];
 function coderabbitGlobToRe(glob) {
   if (glob === '*') return /.*/i;
@@ -256,11 +252,10 @@ function parseInlineStrings(value) {
 
 // CodeRabbit 配置版本特征键探测（fail-open 闸辅助）：V3 形态的路径过滤在
 //   reviews.behavior.path_filters（或由顶层 version 键声明）。本解析器仅认 V2 面
-//   reviews.path_filters——V3 形态下 parseCoderabbitListSection 返回空数组 []（而非 null），
-//   旧逻辑当「无过滤规则」静默放行。无法可靠判定完整 V3 schema，故按显式拒绝口径收口：
-//   配置含 V3 特征键（reviews 直接子键 behavior，或顶层 version 声明键）即返回特征名，
-//   调用方显式拒收；V2 现状解析零变化。行级词法（注释剥离 + 缩进层级）与
-//   parseCoderabbitListSection 同口径。
+//   reviews.path_filters——V3 形态下 parseCoderabbitListSection 返回空数组 []（而非 null）。
+//   无法可靠判定完整 V3 schema，故按显式拒绝口径处理：配置含 V3 特征键（reviews 直接
+//   子键 behavior，或顶层 version 声明键）即返回特征名，调用方显式拒收；V2 现状解析
+//   零变化。行级词法（注释剥离 + 缩进层级）与 parseCoderabbitListSection 同口径。
 export function coderabbitV3FeatureKey(text) {
   let inReviews = false;
   let lastChildIndent = -1; // reviews 块内最近见的直接/嵌套键缩进——防把自动缩进误当层级
@@ -455,12 +450,12 @@ export function compareTrees(devRoot, productsRoot, { deliverables = DELIVERABLE
       let b;
       try { a = fs.readFileSync(path.join(devRoot, toOs(f))); b = fs.readFileSync(pf); }
       catch { violations.push({ path: f, reason: 'unreadable' }); continue; }
-      // 投影改写面（package.json / mcp/package.json）：dev 期望字节先经与 publish 同源的
-      //   投影管线改写再比对——否则 products 侧的改写版会被逐字节误判 content-drift。
-      //   顺序＝先改写后 EOL 归一：改写输出为确定性 LF 序列化，products 侧按其比对；
-      //   dev 侧 checkout 的 CRLF 噪声由 contentEquals 的 CRLF→LF 归一承接（改写产出的
-      //   规范字节本身即 LF，两侧同口径）。非包文件原样透传，判定零变化。
-      if (!contentEquals(projectPackageBytes(f, a), b)) violations.push({ path: f, reason: 'content-drift' });
+      // 投影改写面（package.json / mcp/package.json 包改写＋README/mcp-README/.coderabbit.yaml
+      //   派生改写，与 publish 管线同函数同源）：dev 期望字节先经同一改写管线再比对——否则
+      //   products 侧的改写版会被逐字节误判 content-drift。
+      //   顺序＝先改写后 EOL 归一：改写输出为确定性字节，products 侧按其比对；
+      //   dev 侧 checkout 的 CRLF 噪声由 contentEquals 的 CRLF→LF 归一承接。非命中文件原样透传，判定零变化。
+      if (!contentEquals(projectDerivedBytes(f, projectPackageBytes(f, a)), b)) violations.push({ path: f, reason: 'content-drift' });
     }
     const devSet = new Set(devFiles);
     for (const f of expandDeliverableFiles(productsRoot, norm)) {

@@ -24,7 +24,7 @@ const rootPkg = readJson(path.join(root, 'package.json'));
 // 批次键集（单一事实源：本钉；两侧 package.json 的批次脚本与调度器键集按此对账）。
 const BATCH_KEYS = {
   checks: ['test:static', 'test:workflows', 'test:client', 'test:e2e', 'test:badges'],
-  mcp: ['test:contract', 'test:regress', 'test:closure', 'test:policy', 'test:ledger', 'test:surface'],
+  mcp: ['test:contract', 'test:regress', 'test:closure', 'test:policy', 'test:ledger', 'test:surface', 'test:report-semantics', 'test:skeleton-injection'],
 };
 const RUNNER_BINDINGS = {
   checks: { script: 'node run-suite.mjs', keys: CHECKS_BATCH_KEYS },
@@ -67,6 +67,21 @@ for (const dir of ['checks', 'mcp']) {
     if (!fs.existsSync(path.join(root, dir, m[1]))) missing.push(cmd);
   }
   check('test-chain-coverage-' + dir + '-members-exist', missing.length === 0, missing.join(' | '));
+}
+
+// 统一 corpus 必须被两套件 import 且经 test:static 常驻入口可达（防游离夹具）。
+{
+  const corpusRel = 'checks/risk-tier-corpus.mjs';
+  const consumers = ['checks/risk-tier-parity-selftest.mjs', 'checks/governance-schema-selftest.mjs'];
+  check('risk-tier-corpus-file-exists', fs.existsSync(path.join(root, corpusRel)), corpusRel);
+  for (const rel of consumers) {
+    const src = fs.readFileSync(path.join(root, rel), 'utf8');
+    check('risk-tier-corpus-imported-by-' + path.basename(rel), src.includes("from './risk-tier-corpus.mjs'"), rel);
+  }
+  const staticChain = String(checksPkg.scripts['test:static'] || '');
+  check('risk-tier-corpus-reachable-via-test-static',
+    staticChain.includes('node risk-tier-parity-selftest.mjs') && staticChain.includes('node governance-schema-selftest.mjs'),
+    'test:static 未绑定两消费套件');
 }
 
 const finalGate = splitChain(rootPkg.scripts['test:final-gate']);

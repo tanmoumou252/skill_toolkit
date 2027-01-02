@@ -14,6 +14,7 @@ import { fileURLToPath } from 'node:url';
 import * as buildNs from './build-agents.mjs';
 import { build, writeFileAtomicNoFollow } from './build-agents.mjs';
 import { loadGovernanceSchema, runtimePackName, runtimePackPath } from './governance-schema.mjs';
+import { extractKeyArray } from './command-boundary-parity.mjs';
 
 let failures = 0;
 function check(name, ok, detail) {
@@ -202,7 +203,10 @@ assertCheck('codebuddy-use-skill-static-parity', () => {
     'codebuddy/agents/pr-reviewer-sp.md'
   ]) {
     const text = fs.readFileSync(path.join(selftestRoot, output), 'utf8');
-    assert.match(text, /^tools:[^\n]*\buse_skill\b[^\n]*$/m, output + ' must declare use_skill in frontmatter tools');
+    // 升级后客户端（tencent-cloud.coding-copilot）规范契约：frontmatter tools 为 YAML 块列表，
+    // 工具名走客户端规范名（use_skill 的规范名即 Skill；canonicalizeSubagentToolNames 映射表可证）。
+    assert.match(text, /^tools:\n(?:[ ]{2}- [^\n]+\n)+/m, output + ' tools must be a YAML block list');
+    assert.match(text, /^[ ]{2}- Skill$/m, output + ' must declare Skill (canonical use_skill) in frontmatter tools');
     assert.ok(text.includes(loaderText), output + ' must render schema loader text');
   }
   const packName = runtimePackName('codebuddy', 'plan-writer');
@@ -408,6 +412,24 @@ if (typeof fs.constants.O_NOFOLLOW === 'number' && fs.constants.O_NOFOLLOW > 0) 
     }
   });
 
+  assertCheck('writer-packs-chain-violations-stop-dispatch', () => {
+    // 四端 writer pack 均须含链序熔断消费条款：调用 validate_report_semantics 检查
+    // chainViolations、非空即停派、无视 pass、判 ESCALATE_TO_HUMAN（删除任一端条款即红）。
+    for (const output of [
+      'skills/runtime-kilocode-plan-writer-governance/SKILL.md',
+      'skills/runtime-codebuddy-plan-writer-governance/SKILL.md',
+      'skills/runtime-zcode-plan-writer-governance/SKILL.md',
+      'skills/runtime-openchamber-plan-writer-governance/SKILL.md'
+    ]) {
+      const text = fs.readFileSync(path.join(selftestRoot, output), 'utf8');
+      assert.ok(text.includes('validate_report_semantics'), output + ' must instruct validate_report_semantics call');
+      assert.ok(text.includes('chainViolations'), output + ' must check chainViolations');
+      assert.ok(text.includes('立即停止派发') || text.includes('停止派发'), output + ' must stop dispatch on non-empty chainViolations');
+      assert.ok(text.includes('无论 `pass` 为何') || text.includes('无论 pass 为何'), output + ' must ignore pass when chainViolations non-empty');
+      assert.ok(text.includes('ESCALATE_TO_HUMAN'), output + ' must escalate to human');
+    }
+  });
+
   assertCheck('generated-routine-fast-pack-contract', () => {
     const entries = [
       { output: 'kilocode/AGENTS.md', profile: 'execution' },
@@ -434,11 +456,24 @@ if (typeof fs.constants.O_NOFOLLOW === 'number' && fs.constants.O_NOFOLLOW > 0) 
       assert.ok(text.includes('ROUTINE_LOAD_PACK=no'), output + ' must declare ROUTINE_LOAD_PACK=no');
       assert.ok(text.includes('GOVERNED_LOAD_PACK=yes'), output + ' must declare GOVERNED_LOAD_PACK=yes');
       assert.ok(text.includes('不加载 runtime pack'), output + ' must say ROUTINE does not load runtime pack');
+      assert.ok(text.includes('RUN_MODE=fast'), output + ' must declare RUN_MODE=fast');
+      assert.ok(text.includes('RUN_MODE=full'), output + ' must declare RUN_MODE=full');
       assert.ok(text.includes('档位放宽不豁免核查面'), output + ' must preserve verification obligation');
       // 期望值溯源 SSOT：bootstrap 句计数由 schema.runtimeProfiles.<profile>.checklistCount 注入，
       //   禁止把旧硬编码「13」当 Oracle（pr-reviewer 已令牌化为 12）。
       const count = schema.runtimeProfiles[profile].checklistCount;
-      assert.ok(text.includes('纯文档 ROUTINE 复审亦须逐条执行 ' + count + ' 项事实核查'), output + ' must preserve ROUTINE fact-check detail with SSOT count=' + count);
+      assert.ok(text.includes('fast/full 均须逐条执行 ' + count + ' 项事实核查'), output + ' must preserve fact-check obligation in both run modes with SSOT count=' + count);
+      // fast 下计划复审面 13 项的可达性：入口页须点名 plan-reviewer pack 的清单段，条数取自 schema（禁硬编码 Oracle）。
+      assert.ok(text.includes('plan-reviewer pack 中标题含「' + schema.runtimeProfiles['plan-reviewer'].checklistCount + ' 条」'), output + ' must name the plan-reviewer checklist segment reachable in fast mode');
+    }
+  });
+
+  // openchamber build 入口（execution）不携带 runtime bootstrap 的事实核查句，但必须携带
+  //   schema 规则 command-boundary-generated-routine-fast 的同一令牌集（E-5：原 entries 漏列本产物）。
+  assertCheck('generated-openchamber-build-tokens', () => {
+    const text = fs.readFileSync(path.join(selftestRoot, 'openchamber/agents/build.md'), 'utf8');
+    for (const tok of ['RUNTIME_PROFILE=', 'RUNTIME_PACK=', 'RISK_TIER=ROUTINE', 'RISK_TIER=GOVERNED', 'ROUTINE_LOAD_PACK=no', 'GOVERNED_LOAD_PACK=yes', '不加载 runtime pack', '档位放宽不豁免核查面', 'RUN_MODE=fast', 'RUN_MODE=full']) {
+      assert.ok(text.includes(tok), 'openchamber/agents/build.md must carry ' + tok);
     }
   });
 }
@@ -602,6 +637,306 @@ assertCheck('build-managed-dir-residue-deeper-product-placement', () => {
     fs.rmSync(path.join(root, 'kilocode', 'agents', 'OLD-AGENT.md'), { force: true });
     buildNs.checkFreshness(root, preloaded); // 对照组：无残留不得抛错
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
+});
+
+// —— 风险块生成器：确定性 / 敏感性 / 标记唯一 / 正文禁标记 / 原子写 ——
+{
+  const coreSrc = fs.readFileSync(new URL('./risk-tier-core.cjs', import.meta.url), 'utf8');
+  const mcpSrc = fs.readFileSync(new URL('../mcp/plan-governor.js', import.meta.url), 'utf8');
+  const marker = () => ({ b: buildNs.RISK_BLOCK_BEGIN, e: buildNs.RISK_BLOCK_END });
+  const built = buildNs.buildRiskBlock(coreSrc, mcpSrc);
+  check('risk-block-build-deterministic', built === buildNs.buildRiskBlock(coreSrc, mcpSrc), 'same input must yield byte-identical block');
+  check('risk-block-markers-unique',
+    mcpSrc.split(marker().b).length === 2 && mcpSrc.split(marker().e).length === 2
+      && coreSrc.split(marker().b).length === 2 && coreSrc.split(marker().e).length === 2,
+    'BEGIN/END 标记须在两文件各恰一次');
+  check('risk-block-core-body-excludes-markers', (() => {
+    const inner = coreSrc.slice(coreSrc.indexOf(buildNs.RISK_BLOCK_BEGIN) + buildNs.RISK_BLOCK_BEGIN.length, coreSrc.indexOf(buildNs.RISK_BLOCK_END));
+    return !inner.includes(buildNs.RISK_BLOCK_BEGIN) && !inner.includes(buildNs.RISK_BLOCK_END);
+  })(), 'core 正文禁含标记字面量');
+  const tamperedCore = coreSrc.replace('const RISK_BASIS_LINE_RE =', 'const RISK_BASIS_LINE_RE_X =');
+  let riskStale;
+  let riskStaleThrew = false;
+  try {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'risk-block-stale-'));
+    try {
+      fs.mkdirSync(path.join(root, 'checks')); fs.mkdirSync(path.join(root, 'mcp'));
+      fs.writeFileSync(path.join(root, 'checks', 'risk-tier-core.cjs'), tamperedCore);
+      fs.writeFileSync(path.join(root, 'mcp', 'plan-governor.js'), mcpSrc);
+      riskStale = buildNs.checkRiskBlockFreshness(root);
+    } finally { fs.rmSync(root, { recursive: true, force: true }); }
+  } catch (e) { riskStaleThrew = true; riskStale = String((e && e.message) || e); }
+  check('risk-block-drift-returned-not-thrown',
+    riskStale === true && riskStaleThrew === false,
+    '内容陈旧须返回 true 交由 stale 数组处理，不得 throw 阻断默认生成路径：' + String(riskStale));
+  // 结构错误（缺/重复标记）仍 fail-closed throw，不并入可修复 stale。
+  check('risk-block-structural-error-still-throws', (() => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'risk-block-struct-'));
+    try {
+      fs.mkdirSync(path.join(root, 'checks')); fs.mkdirSync(path.join(root, 'mcp'));
+      fs.writeFileSync(path.join(root, 'checks', 'risk-tier-core.cjs'), coreSrc);
+      fs.writeFileSync(path.join(root, 'mcp', 'plan-governor.js'), mcpSrc.replace(buildNs.RISK_BLOCK_BEGIN, ''));
+      try { buildNs.checkRiskBlockFreshness(root); return false; }
+      catch (e) { return /generated-risk-block-missing-anchor/.test(String((e && e.message) || e)); }
+    } finally { fs.rmSync(root, { recursive: true, force: true }); }
+  })(), '缺标记必须 throw structural error');
+  // A：buildRiskBlock 从已加载 schema 的 risk.routine 注入 maxFiles 等常量，不再硬编码 3；
+  //   新鲜度检查与生成共用同一 schema 来源——传入改动的 maxFiles 即产出不同的 depsScaffold。
+  check('risk-block-injects-schema-routine', (() => {
+    const gov = {
+      risk: { routine: { maxFiles: 7, codeOrConfig: false, enforcementOrSecurity: false, externalSideEffect: false, crossModule: false } },
+      runModes: { key: 'RUN_MODE', tierMap: { ROUTINE: 'fast', GOVERNED: 'full' }, fast: { shadowReview: false, loadRuntimePack: false, loadAst: false }, full: { shadowReview: true, loadRuntimePack: true, loadAst: true } },
+    };
+    const withSchema = buildNs.buildRiskBlock(coreSrc, mcpSrc, gov);
+    const defaultBuilt = buildNs.buildRiskBlock(coreSrc, mcpSrc);
+    return /"maxFiles":7/.test(withSchema) && !/"maxFiles":7/.test(defaultBuilt) && /"maxFiles":3/.test(defaultBuilt);
+  })(), 'buildRiskBlock 须按传入 schema risk.routine 注入 maxFiles（替代硬编码 3）');
+  // runModes 与 routine 同源同 fail-loud：传入改动的 tierMap 即产出不同 depsScaffold；缺 runModes 即拒产。
+  check('risk-block-injects-schema-runmodes', (() => {
+    const gov = {
+      risk: { routine: { maxFiles: 3, codeOrConfig: false, enforcementOrSecurity: false, externalSideEffect: false, crossModule: false } },
+      runModes: { key: 'RUN_MODE', tierMap: { ROUTINE: 'full', GOVERNED: 'fast' }, fast: { shadowReview: false, loadRuntimePack: false, loadAst: false }, full: { shadowReview: true, loadRuntimePack: true, loadAst: true } },
+    };
+    const builtWithRunModes = buildNs.buildRiskBlock(coreSrc, mcpSrc, gov);
+    let rejected = false;
+    try { buildNs.buildRiskBlock(coreSrc, mcpSrc, { risk: gov.risk }); } catch (e) { rejected = /generated-risk-block-schema-runmodes-missing/.test(String((e && e.message) || e)); }
+    return builtWithRunModes.includes('"ROUTINE":"full"') && rejected;
+  })(), 'buildRiskBlock 须按传入 schema runModes 注入并缺则拒产');
+  // E2 回归：风险块不再注入第二份围栏扫描器（单源＝core 内 riskMaskNonSemantic 联合扫描），
+  //   杜绝 invariants.scanFences 与风险块围栏态漂移的历史根因。
+  check('risk-block-no-duplicate-fence-scanner',
+    buildNs.RISK_BLOCK_SCANFENCES_SOURCE === null
+      && !built.includes('riskScanFencesFrozen') && !built.includes('scanFences:'),
+    '风险块不得注入独立围栏扫描器');
+  // 原子写失败目标逐字节不变（目标为目录占据时 rename 拒绝，既有文件内容无）。
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'risk-block-atomic-'));
+  try {
+    const dirTarget = path.join(root, 'skills', 'runtime-x');
+    fs.mkdirSync(dirTarget, { recursive: true });
+    const before = fs.readdirSync(dirTarget).join('|');
+    let threw = false;
+    try { buildNs.writeFileAtomicNoFollow(root, dirTarget, 'REPLACED'); } catch { threw = true; }
+    check('risk-block-atomic-write-rollback', threw && fs.readdirSync(dirTarget).join('|') === before, '失败路径目标须逐字节不变');
+  } finally { fs.rmSync(root, { recursive: true, force: true }); }
+}
+
+// —— 快速模式 AST 分层契约（计划 20261226221215 Task 1）——
+// 期望值由契约推导：风险拼接区＝轻量权限核心（零解析器正文），重型 AST（vendor + 适配层）
+//   迁往独立生成模块 mcp/plan-governor-ast.cjs，经 lazy deps.mdParse 在调用时才加载。
+// 触发域：buildRiskBlock/buildAstModule/checkAstModuleFreshness 任一改动；不该触发域：两者之外。
+{
+  const coreSrc = fs.readFileSync(new URL('./risk-tier-core.cjs', import.meta.url), 'utf8');
+  const mcpSrc = fs.readFileSync(new URL('../mcp/plan-governor.js', import.meta.url), 'utf8');
+  // 1) 风险拼接区不得再内联解析器：CM_IMPL / MD_PARSE_IMPL / commonmark 版本字面量零残留。
+  const builtLight = buildNs.buildRiskBlock(coreSrc, mcpSrc);
+  check('risk-block-no-inline-parser',
+    !builtLight.includes('CM_IMPL') && !builtLight.includes('MD_PARSE_IMPL') && !builtLight.includes('commonmark 0.31.2'),
+    'buildRiskBlock 输出仍内联 vendor/解析器正文（AST 分层未生效）');
+  // 1b) 风险拼接区必须携带 lazy mdParse 注入（调用时才 require 重型模块）。
+  check('risk-block-lazy-mdparse-injected',
+    /mdParse:\s*\{[\s\S]*get parseMarkdown\(\)/.test(builtLight)
+      && /get splitTableCells\(\)/.test(builtLight)
+      && /require\('\.\/plan-governor-ast\.cjs'\)/.test(builtLight),
+    'buildRiskBlock 缺 lazy deps.mdParse 注入（getAst 懒加载未接线）');
+  // 2) buildAstModule 形状契约：含 vendor 正文、MD_PARSE_IMPL、以固定 exports 行收尾。
+  const adapterFixture = "const commonmark = require('./vendor/commonmark-0.31.2.cjs');\n"
+    + 'function parseMarkdown(t) { return String(t); }\n'
+    + 'function splitTableCells(x) { return x; }\n'
+    + 'module.exports = { parseMarkdown, splitTableCells };\n';
+  const vendorFixture = 'module.exports = function () { return { ok: true }; };\n';
+  let astErr = '';
+  let astMod = null;
+  try { astMod = buildNs.buildAstModule(adapterFixture, vendorFixture); }
+  catch (e) { astErr = String((e && e.message) || e); }
+  check('ast-module-buildable', astErr === '' && typeof astMod === 'string', astErr || 'buildAstModule 不可用');
+  check('ast-module-shape', typeof astMod === 'string'
+    && astMod.includes('MD_PARSE_IMPL')
+    && astMod.includes('var CM_IMPL = (function (exports, module) {')
+    && astMod.includes('const commonmark = CM_IMPL;')
+    && astMod.trimEnd().endsWith('module.exports = { parseMarkdown, splitTableCells };'),
+    'buildAstModule 缺 vendor/MD_PARSE_IMPL/固定 exports 收尾');
+  // 2b) buildAstModule 缺源 fail-loud（不静默产出半成品模块）。
+  let missingSrcErr = '';
+  try { buildNs.buildAstModule(null, vendorFixture); } catch (e) { missingSrcErr = String((e && e.message) || e); }
+  check('ast-module-missing-source-fail-loud', /^build:/.test(missingSrcErr), 'buildAstModule 缺源未抛 build: 前缀错: ' + (missingSrcErr || '未抛错'));
+  // 3) AST 模块新鲜度：缺失/陈旧 → true，恰等 → false（与风险块 stale 同口径，不 throw）。
+  assertCheck('ast-module-freshness-missing-and-stale', () => {
+    const r = fs.mkdtempSync(path.join(os.tmpdir(), 'ast-module-fresh-'));
+    try {
+      fs.mkdirSync(path.join(r, 'checks', 'vendor'), { recursive: true });
+      fs.mkdirSync(path.join(r, 'mcp'), { recursive: true });
+      fs.writeFileSync(path.join(r, 'checks', 'markdown-ir-adapter.cjs'), adapterFixture, 'utf8');
+      fs.writeFileSync(path.join(r, 'checks', 'vendor', 'commonmark-0.31.2.cjs'), vendorFixture, 'utf8');
+      assert.equal(buildNs.checkAstModuleFreshness(r), true, 'AST 模块缺失须判 stale');
+      const expected = buildNs.buildAstModule(adapterFixture, vendorFixture);
+      fs.writeFileSync(path.join(r, 'mcp', 'plan-governor-ast.cjs'), expected, 'utf8');
+      assert.equal(buildNs.checkAstModuleFreshness(r), false, 'AST 模块恰等须判新鲜');
+      fs.writeFileSync(path.join(r, 'mcp', 'plan-governor-ast.cjs'), expected + '\n// tampered\n', 'utf8');
+      assert.equal(buildNs.checkAstModuleFreshness(r), true, 'AST 模块内容陈旧须判 stale');
+    } finally { fs.rmSync(r, { recursive: true, force: true }); }
+  });
+}
+
+// —— 契约：OpenChamber build 主代理（唯一 4 代理人格客户端的主会话唯一派发者）——
+// 期望值由计划成功标准推导：openchamber/agents/build.md 存在且 mode: primary；
+// openchamber 恰为 4 个代理人格、其他三平台各 3 个；build frontmatter 无全开、
+// 仅白名单四代理可派、session/execute/shell/edit/write 均 deny、
+// read 封死 ~/.config/opencode/agents/*；plan-writer-sp 不再有任何 subagent allow。
+function parsePermEntries(fmText) {
+  const entries = [];
+  const re = /- action: ([^\n]+)\n\s+resource: ([^\n]+)\n\s+effect: ([^\n]+)/g;
+  let m;
+  while ((m = re.exec(String(fmText))) !== null) {
+    entries.push({ action: m[1].trim(), resource: m[2].trim(), effect: m[3].trim() });
+  }
+  return entries;
+}
+function frontmatterOf(text) {
+  const m = /^---\n([\s\S]*?)\n---\n/.exec(String(text));
+  return m ? m[1] : '';
+}
+const realSpecRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+let realProducts = [];
+let realSpecErr = '';
+try {
+  const loaded = buildNs.loadSpec(realSpecRoot);
+  realProducts = build(loaded.spec, loaded.profiles, undefined, undefined, loaded.governance);
+} catch (e) { realSpecErr = String((e && e.message) || e); }
+const realByPath = new Map(realProducts.map((p) => [p.path, p.text]));
+const agentsOf = (platform) => realProducts.filter((p) => p.path.startsWith(platform + '/agents/')).map((p) => p.path);
+
+check('openchamber-build-product-primary',
+  realSpecErr === '' && realByPath.has('openchamber/agents/build.md')
+    && realByPath.get('openchamber/agents/build.md').includes('mode: primary')
+    && !realByPath.get('openchamber/agents/build.md').includes('mode: subagent')
+    && agentsOf('openchamber').length === 4
+    && ['kilocode', 'codebuddy', 'zcode'].every((p) => agentsOf(p).length === 3),
+  realSpecErr || ('openchamber agents=' + agentsOf('openchamber').join(',') + ' build=' + (realByPath.has('openchamber/agents/build.md') ? 'present' : 'MISSING')));
+
+assertCheck('openchamber-build-permission-contract', () => {
+  const text = realByPath.get('openchamber/agents/build.md');
+  assert.ok(text, 'openchamber/agents/build.md must be generated from spec');
+  const entries = parsePermEntries(frontmatterOf(text));
+  const has = (action, resource, effect) => entries.some((e) => e.action === action && e.resource === resource && e.effect === effect);
+  assert.ok(!entries.some((e) => e.action === '"*"'), 'frontmatter must not contain action: "*" full-open');
+  assert.ok(has('subagent', '"*"', 'deny'), 'subagent wildcard must be denied first');
+  assert.ok(has('subagent', 'general', 'deny'), 'subagent general must be explicitly denied');
+  assert.deepEqual(
+    entries.filter((e) => e.action === 'subagent' && e.effect === 'allow').map((e) => e.resource).sort(),
+    ['explore', 'plan-reviewer-subagent-sp', 'plan-writer-sp', 'pr-reviewer-subagent-sp'].sort(),
+    'subagent allows must be exactly the four whitelist targets');
+  for (const a of ['session.create', 'session.send', 'session.*', 'execute']) {
+    assert.ok(has(a, '"*"', 'deny'), a + ' must be denied');
+  }
+  assert.ok(!has('shell', '"*"', 'deny'), 'shell wildcard deny must be gone (build is a default-allow execution agent)');
+  assert.ok(has('shell', '"*"', 'allow'), 'shell baseline must be an explicit allow entry');
+  const shellEntries = entries.filter((e) => e.action === 'shell');
+  assert.equal(shellEntries[0].resource, '"*"', 'shell baseline allow must be the first shell entry');
+  assert.equal(shellEntries[0].effect, 'allow', 'shell baseline entry must be allow');
+  const shellDenyIdx = shellEntries.map((e, i) => (e.effect === 'deny' ? i : -1)).filter((i) => i >= 0);
+  assert.ok(shellDenyIdx.length > 0, 'shell must carry a deny blacklist');
+  assert.ok(shellDenyIdx.every((i) => i > 0), 'every shell deny must follow the baseline allow (last match wins)');
+  assert.deepEqual(
+    shellEntries.filter((e) => e.effect === 'allow').map((e) => e.resource),
+    ['"*"'],
+    'the only shell allow entry must be the wildcard baseline');
+  const governorSrc = fs.readFileSync(path.join(realSpecRoot, 'mcp', 'plan-governor.js'), 'utf8');
+  const neverAllow = [...new Set(extractKeyArray(governorSrc, 'DENY_KEYS').concat(extractKeyArray(governorSrc, 'FORBIDDEN_KEYS')))];
+  // git 写十键由生成器排除集剔除（回宿主默认放行面，执行纪律走四条件授权门）；oracle 用本文件独立字面量，禁 import 生成器常量。
+  const GIT_WRITE_EXCLUDE = ['git add*', 'git commit*', 'git push*', 'git reset*', 'git checkout*', 'git stash*',
+    'git clean*', 'git restore*', 'git apply*', 'git switch*'];
+  assert.deepEqual(
+    shellEntries.filter((e) => e.effect === 'deny').map((e) => e.resource),
+    neverAllow.filter((k) => !GIT_WRITE_EXCLUDE.includes(k)).map((k) => '"' + k + '"'),
+    'shell deny blacklist must equal (DENY_KEYS ∪ FORBIDDEN_KEYS) − git-write exclusion in governor order (single source, no hand-written oracle)');
+  for (const a of ['edit', 'write']) {
+    assert.ok(has(a, '"*"', 'allow'), a + ' must be allowed (build is the execution agent)');
+  }
+  assert.ok(has('read', '"*"', 'allow'), 'read * must be allowed');
+  assert.ok(has('read', '"~/.config/opencode/agents/*"', 'deny'), 'read must deny ~/.config/opencode/agents/*');
+  assert.ok(has('read', '"~/.config/opencode/agents/*.md"', 'deny'), 'read must deny ~/.config/opencode/agents/*.md');
+  const selfReadIdx = entries.findIndex((e) => e.action === 'read' && e.resource === '"~/.config/opencode/agents/build.md"' && e.effect === 'allow');
+  const agentsMdDenyIdx = entries.findIndex((e) => e.action === 'read' && e.resource === '"~/.config/opencode/agents/*.md"' && e.effect === 'deny');
+  assert.ok(selfReadIdx >= 0, 'build must allow reading its own persona file (self-audit)');
+  assert.ok(agentsMdDenyIdx >= 0 && selfReadIdx > agentsMdDenyIdx, 'self-read allow must be placed after agents/*.md deny (last match wins)');
+  for (const t of ['plan-governor-main_exec_sandboxed_command', 'plan-governor-main_copy_into_sandbox']) {
+    assert.ok(!entries.some((e) => e.action === t), t + ' must not be declared for build (sandbox tools are usable by the execution agent)');
+  }
+  assert.ok(has('plan-governor-subagent_*', '"*"', 'deny'), 'plan-governor-subagent_* must be denied');
+  for (const t of ['plan-governor-main_exec_guarded_command', 'plan-governor-main_lease_acquire', 'plan-governor-main_lease_release', 'plan-governor-main_ledger_scan', 'plan-governor-main_verify_commit_closure', 'plan-governor-main_validate_report_contract', 'plan-governor-main_validate_report_semantics', 'plan-governor-main_derive_risk_tier', 'plan-governor-main_write_scoped_file', 'plan-governor-main_edit_scoped_file', 'plan-governor-main_append_scoped_file']) {
+    assert.ok(has(t, '"*"', 'allow'), t + ' must be allowed');
+  }
+});
+
+// git 写十键剔除契约：产物黑名单不含它们（回默认放行面）、单一源仍含它们（防顺手改 governor）、difftool 保留在黑名单。
+const GIT_WRITE_EXCLUDE_ORACLE = ['git add*', 'git commit*', 'git push*', 'git reset*', 'git checkout*', 'git stash*',
+  'git clean*', 'git restore*', 'git apply*', 'git switch*'];
+assertCheck('openchamber-build-git-write-exclusion-contract', () => {
+  const text = realByPath.get('openchamber/agents/build.md');
+  assert.ok(text, 'openchamber/agents/build.md must be generated from spec');
+  const entries = parsePermEntries(frontmatterOf(text));
+  const denyResources = entries.filter((e) => e.action === 'shell' && e.effect === 'deny').map((e) => e.resource);
+  for (const k of GIT_WRITE_EXCLUDE_ORACLE) {
+    assert.ok(!denyResources.includes('"' + k + '"'), 'git-write key must NOT be in the shipped shell deny blacklist: ' + k);
+  }
+  const governorSrc = fs.readFileSync(path.join(realSpecRoot, 'mcp', 'plan-governor.js'), 'utf8');
+  const denys = extractKeyArray(governorSrc, 'DENY_KEYS');
+  for (const k of GIT_WRITE_EXCLUDE_ORACLE) {
+    assert.ok(denys.includes(k), 'git-write key must remain in governor DENY_KEYS (single source untouched): ' + k);
+  }
+  assert.ok(denyResources.includes('"git difftool*"'), 'git difftool* must stay in the shipped shell deny blacklist');
+});
+
+// applyShellDenyExclusion 纯函数三路：正常过滤保序 / 未命中键形抛 / 全剔空抛。
+assertCheck('apply-shell-deny-exclusion-contract', () => {
+  const apply = buildNs.applyShellDenyExclusion;
+  assert.equal(typeof apply, 'function', 'applyShellDenyExclusion must be exported by build-agents.mjs');
+  const ALL_TEN = ['git add*', 'git commit*', 'git push*', 'git reset*', 'git checkout*', 'git stash*',
+    'git clean*', 'git restore*', 'git apply*', 'git switch*'];
+  // 正常路：输入须含全部排除键（未命中即抛），过滤后保 governor 序。
+  assert.deepEqual(apply(['git status*', ...ALL_TEN, 'rm*', 'set-content*', 'git commit*']),
+    ['git status*', 'rm*', 'set-content*'], 'must drop git-write keys (incl. duplicates) and preserve governor order');
+  assert.deepEqual(apply([...ALL_TEN, 'git status*']), ['git status*'], 'must drop all ten git-write keys, keep the rest');
+  // 未命中路：排除键不在键集（键形漂移/剔多）→ 结构化抛错并点名漂移键。
+  let unmatchedErr = '';
+  try { apply(['git status*', 'git ad*', ...ALL_TEN.slice(1)]); } catch (e) { unmatchedErr = String((e && e.message) || e); }
+  assert.ok(unmatchedErr.includes('shell-deny-exclude-unmatched') && unmatchedErr.includes('git add*'), 'unmatched exclude key must fail loud naming the drifted key');
+  // 全剔空路：键集恰为排除集 → 剔后为空 → 结构化抛错。
+  let emptyErr = '';
+  try { apply(ALL_TEN); } catch (e) { emptyErr = String((e && e.message) || e); }
+  assert.ok(emptyErr.includes('shell-deny-exclude-empty'), 'fully-excluded key set must fail loud');
+});
+
+assertCheck('openchamber-plan-writer-no-dispatch', () => {
+  const text = realByPath.get('openchamber/agents/plan-writer-sp.md');
+  assert.ok(text, 'openchamber/agents/plan-writer-sp.md must be generated from spec');
+  assert.ok(!text.includes('dispatches reviewers'), 'plan-writer description must not claim reviewer dispatch');
+  const entries = parsePermEntries(frontmatterOf(text));
+  assert.equal(entries.filter((e) => e.action === 'subagent' && e.effect === 'allow').length, 0,
+    'plan-writer-sp must have no subagent allow entries');
+  assert.ok(entries.some((e) => e.action === 'subagent' && e.resource === '"*"' && e.effect === 'deny'), 'subagent wildcard deny must remain');
+  assert.ok(entries.some((e) => e.action === 'subagent' && e.resource === 'general' && e.effect === 'deny'), 'subagent general deny must remain');
+});
+
+// 生成物零残留闸：四端入口与 16 份 runtime pack 不得残留旧深度名与旧档位称（词表与
+//   checks/governance-schema-selftest.mjs 的 repo-no-light-residue 同源）。
+// 禁词集以字符数组拼接构造（源文不含禁词本串），扫描面＝真实产物全集 realProducts（本测试文件不在面内）；
+//   实测面宽 33＝四端入口 17（含 openchamber build.md）＋ 16 份 runtime pack。
+assertCheck('generated-no-mini-light-residue', () => {
+  const RESIDUE_TOKENS = [
+    ['轻', '量', '模', '式'].join(''),
+    ['轻', '量', '档'].join(''),
+    ['轻', '量', '例', '外'].join(''),
+    ['轻', '量', '（'].join(''),
+    ['轻', '量', '＝'].join(''),
+    ['轻', '量', '前', '置'].join(''),
+    ['轻', '量', '返', '工'].join(''),
+    ['轻', '量', '须'].join(''),
+    ['reviewDepths', 'light'].join('.'),
+  ];
+  const hits = realProducts.filter((p) => RESIDUE_TOKENS.some((t) => p.text.includes(t))).map((p) => p.path);
+  assert.ok(realProducts.length >= 32, 'realProducts 不足（扫描面失效）: ' + realProducts.length);
+  assert.ok(hits.length === 0, '旧称残留: ' + hits.join(', '));
 });
 
 process.exit(failures === 0 ? 0 : 1);

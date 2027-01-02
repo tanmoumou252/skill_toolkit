@@ -10,19 +10,17 @@ import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 
 // 交付集（从 dev 复制到 products 的白名单单一事实源）。
-// 不在本列的「二象分歧文件」由 main 侧单独维护（本应不同，见 branch-parity ALLOW_DIFF）：
-//   - PRODUCTS-MANIFEST.json：投影产生的 provenance（由 publish 写出），非从 dev 复制；
-//   - .gitignore：products worktree 的 main 版由 bootstrap 单独落位（禁被投影覆盖）；
-//   - .coderabbit.yaml：main 侧副本须删 5 条屏蔽交付面的 path_filters（≠ dev 版），单独维护；
-//   - 根 AGENTS.md：dev-only，不进 main（非交付物）；
-//   - README.md / mcp/README.md：二象分歧文件，main 侧独立维护，不参与默认投影与摘要清单
-//     （与 branch-parity ALLOW_DIFF 一致）。
+// 不在本列的「分歧文件」仅 .gitignore（bootstrap 落位、禁被投影覆盖）。
+// 其余派生面：PRODUCTS-MANIFEST.json 为发布脚本自生成 provenance（f === manifestName 特判
+//   兜底，非 dev 复制）；README.md / mcp/README.md / 根 AGENTS.md / .coderabbit.yaml 均为
+//   投影件，进交付集并在 projectDerivedBytes 内派生（标记剥离/逐字透传/机械过滤）。
 // 根 package.json 为受管投影件（非分歧文件）：进交付集并由 projectPackageBytes 在投影
 // 管线内改写——剔除指向禁带面（checks/、mcp/tests/）与 dev-only 工具链的悬空脚本引用，
 // 其余键原样保留（见 projectPackageBytes）。
 export const DELIVERABLES = [
   'package.json',
   'mcp/plan-governor.js',
+  'mcp/plan-governor-ast.cjs',
   'mcp/ledger-scan-core.cjs',
   'mcp/webui.js',
   'mcp/webui-state.js',
@@ -40,6 +38,7 @@ export const DELIVERABLES = [
   'skills/rework-human-clean/',
   'skills/baseline-redlist/',
   'skills/command-delivery/',
+  'skills/coderabbit-cli/',
   'skills/runtime-kilocode-execution-governance/',
   'skills/runtime-kilocode-plan-writer-governance/',
   'skills/runtime-kilocode-plan-reviewer-governance/',
@@ -84,6 +83,10 @@ export const DELIVERABLES = [
   '.gitattributes',
   'LICENSE',
   'BRANCH-MODEL.md',
+  'README.md',
+  'AGENTS.md',
+  'mcp/README.md',
+  '.coderabbit.yaml',
 ];
 
 export const MANIFEST_NAME = 'PRODUCTS-MANIFEST.json';
@@ -132,23 +135,107 @@ export function projectPackageBytes(rel, devBytes) {
   return Buffer.from(JSON.stringify(obj, null, 2) + '\n', 'utf8');
 }
 
+// main 侧 .coderabbit.yaml 不得屏蔽的交付面 path_filters（否则交付面在 main 上不被外部审）。
+//   单源随派生函数同文件（原在 branch-parity.mjs，迁入后 branch-parity 再导出保持消费面不变）。
+export const CODERABBIT_MAIN_FORBIDDEN_FILTERS = [
+  '!kilocode/**',
+  '!codebuddy/**',
+  '!zcode/**',
+  '!openchamber/**',
+  '!skills/runtime-*/**',
+];
+
+// PRODUCTS-STRIP 剥离标记（README 系注册剥离件整行对/行中对共用）。
+const STRIP_BEGIN = '<!-- PRODUCTS-STRIP:BEGIN -->';
+const STRIP_END = '<!-- PRODUCTS-STRIP:END -->';
+const STRIP_MARKER_FILES = new Set(['README.md', 'mcp/README.md']);
+
+// .coderabbit.yaml 禁用过滤行匹配：剥去可选 '- ' 前缀与包裹引号后逐字等于过滤常量之一
+//   （盘面条目形如 `    - "!kilocode/**"`；裸常量 trim-equals 会零命中静默 no-op）；
+//   '!**/.zcode/**' 等近似条目不得误剥（逐字比对，不做子串/前缀匹配）。
+function isForbiddenFilterLine(line) {
+  const m = line.match(/^\s*-\s*(.*)$/);
+  if (!m) return false;
+  const item = m[1].trim();
+  const unquoted = (item.length >= 2 && ((item.startsWith('"') && item.endsWith('"')) || (item.startsWith("'") && item.endsWith("'"))))
+    ? item.slice(1, -1)
+    : item;
+  return CODERABBIT_MAIN_FORBIDDEN_FILTERS.includes(unquoted);
+}
+
+// 标记剥离（纯函数）：两形态——**整行对**（BEGIN/END 各占独立行）移除该对行及其间全部行
+//   （含标记行本身）；**行中对（含同行对）**取 BEGIN 至 END 之字符跨度（含标记）剥离，前后文
+//   原位衔接。嵌套标记不支持（实现取首个 END 闭合，嵌套即未定义——文档不引入嵌套）。
+//   未闭合/配对残缺 → throw（fail-loud，禁静默透传半成品）；注册剥离件零标记 → throw
+//   marker-missing（fail-loud——标记被误删时静默 no-op 会让 main 得 dev 完整版）。
+function stripProductMarkers(rel, text) {
+  if (!text.includes(STRIP_BEGIN)) {
+    throw new Error('projectDerivedBytes: ' + rel + ' marker-missing: 注册剥离件零 PRODUCTS-STRIP 标记（fail-loud，禁静默 no-op）');
+  }
+  const lines = text.split('\n');
+  const out = [];
+  for (let i = 0; i < lines.length; i += 1) {
+    const line = lines[i];
+    const bi = line.indexOf(STRIP_BEGIN);
+    if (bi === -1) { out.push(line); continue; }
+    if (line.trim() === STRIP_BEGIN) {
+      // 整行对：找整行 END；未闭合即 throw。
+      let j = i + 1;
+      while (j < lines.length && lines[j].trim() !== STRIP_END) j += 1;
+      if (j >= lines.length) {
+        throw new Error('projectDerivedBytes: ' + rel + ' unclosed PRODUCTS-STRIP marker（整行对未闭合，fail-loud）');
+      }
+      i = j;
+      continue;
+    }
+    // 行中对（含同行对）：同行内取 BEGIN..END 字符跨度剥离。
+    const ei = line.indexOf(STRIP_END, bi + STRIP_BEGIN.length);
+    if (ei === -1) {
+      throw new Error('projectDerivedBytes: ' + rel + ' unclosed PRODUCTS-STRIP marker（行中对未闭合，fail-loud）');
+    }
+    out.push(line.slice(0, bi) + line.slice(ei + STRIP_END.length));
+  }
+  return out.join('\n');
+}
+
+// 派生改写（纯函数）：仅对投影件生效，其余 rel 返回同一 Buffer（字节透传零变化，与
+//   projectPackageBytes 同语义）。派生改写契约：
+//   - '.coderabbit.yaml'：机械剥离 5 条禁用过滤行（YAML 列表项形态逐字匹配）；幂等。
+//   - 'README.md' / 'mcp/README.md'：PRODUCTS-STRIP 标记剥离（整行对＋行中对两形态）；
+//     注册剥离件零标记 → throw marker-missing；未闭合 → throw。
+//   - 根 'AGENTS.md'：逐字投影件、不入剥离注册表——no-op 透传是预期而非缺陷。
+//   publish 管线与 branch-parity 比对消费同一函数（单源，无双写漂移）。
+export function projectDerivedBytes(rel, devBytes) {
+  if (rel === '.coderabbit.yaml') {
+    const text = devBytes.toString('utf8');
+    const lines = text.split('\n');
+    let changed = false;
+    const kept = lines.filter((line) => {
+      if (isForbiddenFilterLine(line)) { changed = true; return false; }
+      return true;
+    });
+    // 无剥离行时输出＝输入（幂等）；有剥离行时按行重组。
+    return changed ? Buffer.from(kept.join('\n'), 'utf8') : devBytes;
+  }
+  if (STRIP_MARKER_FILES.has(rel)) {
+    return Buffer.from(stripProductMarkers(rel, devBytes.toString('utf8')), 'utf8');
+  }
+  return devBytes;
+}
+
 // SHA-256 摘要形态常量——64 位小写 hex（与本仓 sha256() 产物同口径）；manifest 摘要
 //   校验闸（manifest-sha-invalid）判据，位置与 manifest-invalid 同点（先于任何读取/删除/写入）。
 const SHA256_HEX_RE = /^[0-9a-f]{64}$/;
 
 // 二象分歧文件清单——**单一权威源**（branch-parity 的 ALLOW_DIFF 即本导出的再导出别名，
 //   同一对象引用；依赖方向固定 branch-parity → publish-products 单向，禁止反向 import 成环）。
-//   这些文件 main 侧独立维护，不参与默认投影与摘要清单；退役计算亦排除之——分歧文件从
-//   manifest 移除后仅解除追踪（条目删除、目标保留、不尝试删除目标），防「retired-modified
-//   拒绝」把独立维护的 main 副本卡死发布。单源性与引用同一性由 publish-products-selftest
+//   分歧清单收缩后仅 .gitignore（bootstrap 落位、禁投影覆盖）；移除面计算亦排除之——分歧文件从
+//   manifest 移除后仅解除追踪（条目删除、目标保留、不尝试删除目标）。收缩后 .gitignore 非
+//   DELIVERABLES、不入 manifest、永不进移除候选——该排除分支无现役触发形态（逻辑留作未来
+//   分歧文件预留，无夹具钉扎——已知覆盖缺口）。单源性与引用同一性由 publish-products-selftest
 //   的 single-source 夹具钉住。
 export const DIVERGENT_FILES = new Set([
-  'README.md',
   '.gitignore',
-  'AGENTS.md',
-  'mcp/README.md',
-  '.coderabbit.yaml',
-  'PRODUCTS-MANIFEST.json',
 ]);
 
 const toOs = (rel) => rel.split('/').join(path.sep);
@@ -675,9 +762,9 @@ function publishOnce({ devRoot, targetRoot, deliverables = DELIVERABLES, devMark
   };
   for (const f of files) {
     const rawDevBytes = fs.readFileSync(path.join(devRoot, toOs(f)));
-    // 包投影改写：命中 rel 的字节在计算摘要前改写——manifest sha、journal 待写摘要、
-    // 写盘与回读校验一律消费改写后字节（三方一致）；非包文件返回同一 Buffer 零变化。
-    const devBytes = projectPackageBytes(f, rawDevBytes);
+    // 包投影改写与派生改写统一在摘要计算前完成——manifest sha、journal 待写摘要、
+    // 写盘与回读校验一律消费改写后字节（三方一致）；非命中 rel 返回同一 Buffer 零变化。
+    const devBytes = projectDerivedBytes(f, projectPackageBytes(f, rawDevBytes));
     const devSha = sha256(devBytes);
     nextDeliverables.push({ path: f, sha256: devSha });
     const tgtAbs = path.join(targetRoot, toOs(f));

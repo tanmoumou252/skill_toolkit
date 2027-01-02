@@ -1,4 +1,4 @@
-name: Auto Fill PR Title and Body
+name: Auto Fill PR Title and Change Digest
 
 # 触发与安全不变式（阅读顺序即依赖顺序，勿重排）：
 # 1) 本工作流走 pull_request_target，运行在**基仓库上下文**，因此 fork PR 也能取到仓库
@@ -11,7 +11,7 @@ name: Auto Fill PR Title and Body
 # 4) `run:` 行不含任何 `${{ }}` 内联插值：事件数据只经 env 传参进入脚本，杜绝脚本注入面。
 #    修改本文件时若把任何不可信字段插进 run/command，`checks/auto-fill-pr-workflow-selftest.mjs`
 #    的结构锚必须转红。
-# 5) 触发集不含 `edited`：回写正文只产生 pull_request.edited，不在触发集内，链路天然收敛无环。
+# 5) 触发集不含 `edited`：写标题产生的 pull_request.edited 不在触发集内，评论写入不产生该事件，链路天然收敛无环。
 # 6) 关停面：仓库 Variable `AUTO_FILL_PR_ENABLED` 置 false 即整轮零 GET 零 PATCH（job.if 与
 #    脚本内 S11 双道，Variable 改动即生效，无需改 YAML）。
 
@@ -55,7 +55,7 @@ jobs:
           fetch-depth: 1
           persist-credentials: false
 
-      - name: Generate and apply PR title/body
+      - name: Generate and apply PR title and change digest
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           AI_API_KEY: ${{ secrets.AI_API_KEY }}
@@ -70,7 +70,6 @@ jobs:
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           BASE_REF: ${{ github.base_ref }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-          TEMPLATE_PATH: .github/pull_request_template.md
           AUTO_FILL_PR_ENABLED: ${{ vars.AUTO_FILL_PR_ENABLED }}
           MAX_PATCH_CHARS: '60000'
           MAX_FILES: '200'

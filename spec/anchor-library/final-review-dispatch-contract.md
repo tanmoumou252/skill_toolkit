@@ -4,7 +4,7 @@
 
 最终交付资格只来自主计划冻结契约与本地机读对账，不来自自由文本审查口径、审计日志或报告资格字段。
 
-- 冻结块：主计划围栏外唯一 `FINAL_REVIEW_CONTRACT_BEGIN` / `FINAL_REVIEW_CONTRACT_END`，逐行锁定 `REPORT_ROLE=final`、`REVIEW_SCOPE=FULL_PLAN`、派发参数、`DISPATCH_STRING` 与 `STEP_ID`。
+- 冻结块：主计划围栏外唯一 `FINAL_REVIEW_CONTRACT_BEGIN` / `FINAL_REVIEW_CONTRACT_END`，逐行锁定 `REPORT_ROLE=final`、`REVIEW_SCOPE=FULL_PLAN`、派发参数（强制键 `DISPATCH_SOURCE`、`DISPATCH_UNMODIFIED`；独立键 `MODE`、`BASE_REF`、`SCOPE_DIRS`、`EVIDENCE_LOG`、`REPORT_PATH`）、`DISPATCH_STRING`、`STEP_EXECUTION_REQUIRED=true` 与逐 `STEP_ID=` 行（禁 `STEP_IDS=` 复数形态）。
 - 回显块：final 报告围栏外唯一 `REVIEW_INPUT_BEGIN` / `REVIEW_INPUT_END`，逐字回显冻结字段；缺失、重复、围栏内或字段不一致一律 `FINAL_UNVERIFIED`。
 - 局部降级：参数头之外任何额外审查口径、局部关键词或自由文本限定即 `LOCAL_ONLY`，尾行只能写 `LOCAL_GO` / `LOCAL_NO-GO`，严禁升格 final GO。
 - 步骤矩阵：证据日志缺 `STEP_ID`、状态非 `done`、缺证据路径或 `test_exit` 非 0 时判 `FINAL_UNVERIFIED`。

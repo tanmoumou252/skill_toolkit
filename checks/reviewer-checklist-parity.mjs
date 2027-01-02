@@ -9,6 +9,7 @@ import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { runtimePackPath } from './governance-schema.mjs';
 import { PLATFORMS } from './registry.mjs';
+import { parseMarkdownDoc } from './invariants.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(HERE, '..');
@@ -23,11 +24,15 @@ const AGENT_COUNT_RE = /逐条执行\s*(\d+)\s*项事实核查/;
 const PACK_HEAD_RE = /^[ \t]*(?:#{1,6}[ \t]+)?(\d+)\s*条[^\n（]*核查（/m;
 
 export function extractChecklistCount(text, side) {
-  const src = String(text == null ? '' : text);
+  // 计数锚提取消费唯一解析器的逐行视图（围栏行 view 为空、注释掩蔽为等长空白；
+  //   保留逐行结构与行首锚）。
   const re = side === 'agent' ? AGENT_COUNT_RE : side === 'pack' ? PACK_HEAD_RE : null;
   if (!re) return null;
-  const m = re.exec(src);
-  return m ? Number(m[1]) : null;
+  for (const lv of parseMarkdownDoc(text == null ? '' : text).lines) {
+    const m = re.exec(lv.view);
+    if (m) return Number(m[1]);
+  }
+  return null;
 }
 
 function agentPath(platform, profile) {

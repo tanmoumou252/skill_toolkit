@@ -2,9 +2,14 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createHash } from 'node:crypto';
+import { createRequire } from 'node:module';
 import { scanFences } from './invariants.mjs';
 import { verifyReplacementFidelity, readFinalStepIds } from './replacement-contract.mjs';
-import { hasCodeChanges } from './plan-files.mjs';
+import { hasCodeChanges, parseFilesTables } from './plan-files.mjs';
+
+const require = createRequire(import.meta.url);
+const createRiskCore = require('./risk-tier-core.cjs');
+const RISK_CORE = createRiskCore({ routine: { maxFiles: 3, codeOrConfig: false, enforcementOrSecurity: false, externalSideEffect: false, crossModule: false } });
 
 const FINAL_BEGIN = 'FINAL_REVIEW_CONTRACT_BEGIN';
 const FINAL_END = 'FINAL_REVIEW_CONTRACT_END';
@@ -17,22 +22,16 @@ const LOCAL_KEYWORDS = ['只审', '重点审', '本次修复', '本次改动', '
 // “契约清单：先枚举本次改动…”）被误判为额外审查口径；围栏内文本先行剔除。
 const SCOPE_DECL_RE = /^(?:[-*+]\s*|\d+\.\s*)?(?:\*\*)?(?:审查口径|派发口径|审查范围|额外口径|附加口径|审查限定)(?:\*\*)?\s*[:：]/;
 
-// 与 checks/invariants.mjs 共用 CommonMark 围栏状态机：围栏按字符与长度配对，
-// 闭合标记后仅空白才关闭，反引号 info-string 含反引号不构成围栏。
+// 与 plan 侧同源掩蔽（唯一解析器 checks/markdown-parse.cjs 经 risk-tier-core 的
+//   riskVisibleText 委托）：围栏行→空行；<!-- --> 注释 span（含未闭合到行尾）→等长空白。
+//   围栏判定与 scanFences 同为 CommonMark 三条件（字符/长度配对、闭合后仅空白、
+//   反引号 info 含反引号非围栏）。此前只剥围栏不剥注释——HTML 注释内容两侧可见性
+//   分叉：报告内注释伪造的 REPORT_ROLE=final 被收集为正式声明、整体被注释掉的契约
+//   块仍被解析（fail-open）。注释在渲染 Markdown 不可见，plan 侧已掩蔽——等价输入
+//   不得得到不同审查要求。未闭合围栏闸（scanFences().unclosed）保持直用：注释内嵌
+//   未闭合围栏仍被该闸拒绝，不加注释感知以免放宽。
 function stripFences(text) {
-  const source = String(text || '');
-  const lines = source.split(/\r?\n/);
-  const { pairs, unclosed } = scanFences(source);
-  const fenced = new Array(lines.length).fill(false);
-  for (const pair of pairs) {
-    const start = Math.max(0, pair.openLine - 1);
-    const end = Math.min(lines.length - 1, pair.closeLine - 1);
-    for (let i = start; i <= end; i += 1) fenced[i] = true;
-  }
-  for (const openLine of unclosed) {
-    for (let i = Math.max(0, openLine - 1); i < lines.length; i += 1) fenced[i] = true;
-  }
-  return lines.map((line, i) => (fenced[i] ? '' : line)).join('\n');
+  return RISK_CORE.riskVisibleText(text);
 }
 
 function collectBlock(text, begin, end, duplicateMessage) {
@@ -115,7 +114,17 @@ export function parseStepExecution(text) {
   for (let i = 0; i < lines.length; i += 1) {
     if (lines[i].trim() === STEP_BEGIN) starts.push(i);
   }
-  if (starts.length === 0) return { steps: [] };
+  // D4 同构：块外 STEP_ID 行留痕——声明行形态落在 STEP_EXECUTION 块外（块缺失或块外）
+  //   不得静默丢弃，记行号入 unparsedStepIds（verifyFinalReview 拒收）。
+  const outOfBlockStepIds = (lo, hi) => {
+    const hits = [];
+    for (let i = 0; i < lines.length; i += 1) {
+      if (i > lo && i < hi) continue;
+      if (lines[i].trim().startsWith('STEP_ID=')) hits.push(i + 1);
+    }
+    return hits;
+  };
+  if (starts.length === 0) return { steps: [], unparsedStepIds: outOfBlockStepIds(-1, -1) };
   if (starts.length > 1) throw new Error('duplicate STEP_EXECUTION block');
   const endIndex = lines.findIndex((line, i) => i > starts[0] && line.trim() === STEP_END);
   if (endIndex < 0) throw new Error('STEP_EXECUTION_END block missing');
@@ -169,7 +178,7 @@ export function parseStepExecution(text) {
       testExit: fields.get('test_exit') || '',
     });
   }
-  return { steps };
+  return { steps, unparsedStepIds: outOfBlockStepIds(starts[0], endIndex) };
 }
 
 function asArray(v) {
@@ -258,6 +267,14 @@ export function verifyFinalReview({ planText, reportText, evidenceText, paths = 
   //   不再采信任何围栏后判定。正确闭合围栏的示例语义不变（scanFences 同类标记＋长度足够配对）。
   // 计划契约块之后的未闭合围栏同样能掩蔽其后一切行（含 Files/REPL 清单），
   //   stripFences 会吞掉其后文本而仍判 FINAL_OK——parseFinalContract 前独立闸拒绝。
+  // A2 不可解析通道：计划或报告正文含跨行跨度退化标记（UNPARSEABLE）一律拒收判红，
+  //   不得采信任何围栏后判定或 Files/REPL 清单。
+  if (RISK_CORE.riskBodyUnparsable(String(planText || ''))) {
+    return { status: 'FINAL_UNVERIFIED', reasons: ['PLAN_BODY_UNPARSABLE'] };
+  }
+  if (RISK_CORE.riskBodyUnparsable(String(reportText || ''))) {
+    return { status: 'FINAL_UNVERIFIED', reasons: ['REPORT_BODY_UNPARSABLE'] };
+  }
   const unclosedPlan = scanFences(String(planText || '')).unclosed;
   if (unclosedPlan.length > 0) {
     return { status: 'FINAL_UNVERIFIED', reasons: ['PLAN_UNCLOSED_FENCE:' + unclosedPlan.length] };
@@ -284,16 +301,26 @@ export function verifyFinalReview({ planText, reportText, evidenceText, paths = 
   } catch (e) {
     return { status: 'FINAL_UNVERIFIED', reasons: ['STEP_EXECUTION_PARSE:' + e.message] };
   }
+  // D4：STEP_ID 行落在 STEP_EXECUTION 块外（声明行形态未进块）→ 拒收，不得静默丢弃。
+  if (steps.unparsedStepIds && steps.unparsedStepIds.length > 0) {
+    reasons.push('STEP_OUT_OF_BLOCK:' + steps.unparsedStepIds.slice(0, 5).join(','));
+  }
 
   // 角色/范围声明全量收集（围栏外、去重、保留首条声明序）：任一局部声明保持否决
   //   作用（不论位置先后）；相互冲突的声明被拒绝（不再末条覆盖），仅一致单值
   //   声明集继续终验对账。
   const roleValues = [...new Set(fenceOutsideValues(reportText, /^REPORT_ROLE=(\S+)\s*$/))];
   const scopeValues = [...new Set(fenceOutsideValues(reportText, /^REVIEW_SCOPE=(\S+)\s*$/))];
+  const localMarkerLines = [...new Set(fenceOutsideValues(reportText, /^(LOCAL_GO|LOCAL_NO-GO)\s*$/))];
+  const finalDecisionLines = fenceOutsideValues(reportText, /^(VERDICT\s*:|SEMANTIC_PASS=|TRUTH_PASS=|SHADOW_PASS=|ATTACKS=|PENETRATIONS=|REWORK=)/);
   const reportRole = roleValues[0] || '';
   const reviewScope = scopeValues[0] || '';
   const scopeTamper = hasDispatchScopeTamper(input);
   const explicitScope = hasExplicitScopeDeclaration(reportText);
+  if (localMarkerLines.length > 0 && finalDecisionLines.length > 0) {
+    reasons.push('LOCAL_MARKER_MIXED_FINAL');
+    return { status: 'FINAL_UNVERIFIED', reasons };
+  }
   if (roleValues.includes('local') || scopeValues.includes('LOCAL_PATCH') || scopeTamper || explicitScope) {
     if (scopeTamper || explicitScope) reasons.push('LOCAL_KEYWORD');
     return { status: 'LOCAL_ONLY', reasons };
@@ -481,6 +508,13 @@ export function verifyFinalReview({ planText, reportText, evidenceText, paths = 
   // 重算绑定：有 workspace（CLI 真实路径恒传 cwd）时重算真实 scan/fidelity 与报告对账，
   // 报告无法以手抄 SCAN=0 洗白被重算判 partial 的计划；无 workspace（单元夹具）退回纯文本校验。
   const codeActive = hasCodeChanges(planText);
+  // Files 区未解析动作行拒收：试图声明（含反引号 span/未配对反引号/动作词首格）却不符合封闭
+  //   语法两列声明形态的行不得静默丢弃——否则畸形代码行计划会被 hasCodeChanges 误判无代码变更、
+  //   替换/夹具两道交付门整体跳过（fail-open）。行号进回执可见面，档位与终验同向升严。
+  const filesUnparsed = parseFilesTables(planText).unparsedActionRows;
+  if (filesUnparsed.length > 0) {
+    reasons.push('FILES_UNPARSED_ACTION_ROW:' + filesUnparsed.slice(0, 5).join(','));
+  }
   const replRequired = contract.REPLACEMENT_REQUIRED === 'true' || codeActive;
   if (replRequired) {
     const replScan = lastFenceOutsideValue(reportText, /^REPLACEMENT_SCAN=(\S+)\s*$/);

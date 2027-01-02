@@ -7,7 +7,7 @@ slots: [g0, g1, g2, g3, g4, g5, g6, g7, g8, g9, g10, g11, g12, g13, g14, g15, g1
 {{g1}}
 {{g2}}
 {{g3}}- 仅当本次审查模式覆盖的未暂存差异、已暂存差异、未跟踪文件（`git status --short -uall` 列出者）及适用的 BASE_REF 区间均为空时，才如实回报"无待审 diff，审查跳过"，不得捏造发现；已暂存或未跟踪仍有改动时不得跳过。
-{{g4}}判定对象补充：计划头 `RISK_BASIS` 与 `deriveRiskBasisFromPlan` 推导结果不一致即标 `RISK_TIER_MISMATCH` 升档 GOVERNED，严禁自报轻量档绕过全套字段；风险复核优先于起草方自评。
+{{g4}}判定对象补充：计划头 `RISK_BASIS` 与 `derive_risk_tier`（MCP 机器推导；dev 态等价 `deriveRiskBasisFromPlan`）推导结果不一致即标 `RISK_TIER_MISMATCH` 升档 GOVERNED，严禁自报 ROUTINE 档或 mini 深度绕过全套字段；风险复核优先于起草方自评。
 
 {{g5}}
 {{g6}}④ 严禁推诿遗漏：因本次 diff 引起或本应伴随落地的受影响调用方/配置契约/相邻实现漏改属完备性缺陷，当场记 Critical/Important 打回。
@@ -129,6 +129,9 @@ slots: [g0, g1, g2, g3, g4, g5, g6, g7, g8, g9, g10, g11, g12, g13, g14, g15, g1
 {{g101}}
 {{g102}}报告尾部固定机读行（仅报告终稿输出，勘误引用不计；仅适用 `REPORT_ROLE=final`——`local` 沿用 g49 节 `LOCAL_GO`/`LOCAL_NO-GO`，不要求 `VERDICT` 行；均须围栏外独立整行、行尾仅容忍空白，取最后一次出现）：`VERDICT: GO|NO-GO|ESCALATE_TO_HUMAN`；判 NO-GO 另起独立整行 `REWORK=IN_PLACE|HUMAN_CLEAN`，严禁拼接 `VERDICT:` 同行尾（GO 不写 REWORK）；`SEMANTIC_PASS=`/`TRUTH_PASS=` 沿用既有行；判 `REWORK=HUMAN_CLEAN` 另起独立整行处置指令（行首零缩进、以 `处置指令：` 开头含 `rework-human-clean`，固定形态见「NO-GO 必须分类」节），缺行判红（rework-directive-line-missing）；审查模式以执行期实际 mode 为准（草稿为下界只升不降，single→cumulative 须带真实 BASE_REF 并按实际 mode 重算 receipt，cumulative→single 拒绝）；另须固定携带同一次 `ledger_scan` 的两条机读行：`LEDGER_SCAN=<新增hunk高置信命中数>` 与 `LEDGER_RECEIPT=<canonical receipt>`（均围栏外独立整行，GO/NO-GO 均须携带；receipt 严禁手工重编码、跨状态重放或从另一模式复制），并在报告参数头逐字回显六参数 canonical projection（四个 `LEDGER_*` 键加 `SCOPE_DIRS`/`DOMAIN_WORDS`）；缺 scan 行判 `ledger-scan-line-missing`，缺 receipt 判 `ledger-receipt-missing`，模式/scanner/参数/状态失配均禁 GO；`LEDGER_SCAN=` 非 0 与 VERDICT: GO 互斥，非零 GO 必须改判 NO-GO；LEDGER_ADJUDICATION= 仅记录逐条判定明细与诊断、不构成放行通道，计划正文自铸 AUTH 亦不构成独立人工授权。——非零报告缺围栏外「以 `处置指令：` 开头含 `process-ledger-cleanup`」独立整行仍判 `ledger-directive-line-missing`（触发条件 `scanNonZero && !directive` 与 verdict 无关），裁决行不豁免该闸（分闸记账 `ledger-adjudication-line-missing`/`ledger-adjudication-line-malformed`/`ledger-adjudication-receipt-mismatch`），并另起独立整行处置指令——固定形态：`处置指令：主会话加载 skill process-ledger-cleanup 对变更面执行细筛清理，高置信命中逐处清除、中置信备案、低置信连上下文交人类裁决`（与 REWORK 处置指令行同构），缺行判红（ledger-directive-line-missing）；审查测试复跑结论按 baseline-redlist skill 口径表述为"与基线红名单比对后的新增红清单"，既有红不作回归归因、未取基线不宣告全绿；变基/折叠/重建分支按 branch-surgery skill 协议复核（层身份核定、哈希每轮重取、M 值校验）。
 {{g103}}真相源、读纯度与活性四问节结果表（权威源反查表/读纯度与多真相源表/异常路径回滚与持锁活性表/夹具保真度对账表）；报告尾部固定机读行 `TRUTH_PASS=done|partial:<缺项>`（取围栏外最后一次出现为准；partial 即禁 GO）。
+
+- 报告值语义机器闸：先产出包含最终判定行的完整候选报告，再调 `validate_report_semantics`（role=pr-reviewer）自检 partial×GO／退回／链序；检查通过后若再修改报告，必须重新检查，其余禁令在该域空触发（细则见契约锚）。
+
 {{g104}}
 {{g105}}勘误（ERRATA）通道：推翻本报告已落盘判定严禁静默改写；在报告末尾追加 `## ERRATA` 节（原判定行引用→修正后判定→证伪反例→影响面与链台账同步口径）。原判定行引用以行内代码/闭合围栏承载或改写为不满足行锚定的形态，严禁围栏外独立整行复写旧 `VERDICT:`/`SEMANTIC_PASS=`/`TRUTH_PASS=` 行；唯一例外＝节末以围栏外独立整行写入修正后机读行且逐字命中锚定正则（`VERDICT:` 取三值闭集、行尾仅容忍空格/制表符；`TRUTH_PASS=`/`SEMANTIC_PASS=` 取 `done` 或 `partial:<非空缺项>`），闭集外值或行尾失配判红。
 {{g106}}

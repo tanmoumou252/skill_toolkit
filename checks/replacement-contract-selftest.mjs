@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { parseReplacementContract, verifyReplacementFidelity } from './replacement-contract.mjs';
+import { parseReplacementContract, parseDeclaredReplacementBlocks, readFinalStepIds, verifyReplacementFidelity } from './replacement-contract.mjs';
 // 1343：动态命名空间导入——writeOutManifest 未落地时静态具名导入会致模块级 SyntaxError
 //   （harness 自崩非有效真红）；命名空间形态优雅降级为 undefined，断言化为可引用的契约缺失红。
 const rcNs = await import('./replacement-contract.mjs');
@@ -24,7 +24,7 @@ function sandbox(files) {
   return dir;
 }
 function writePlan(dir, lines) { const p = path.join(dir, 'plan.md'); fs.writeFileSync(p, lines.join('\n'), 'utf8'); return p; }
-const FILES_HEAD = ['## Files（Create / Modify / Test）', '**Create**', '| 文件 | 用途 | 类型 |', '|---|---|---|'];
+const FILES_HEAD = ['## Files（Create / Modify / Test）', '| 动作 | 文件 |', '|---|---|---|'];
 
 check('parses-begin-end-with-mode', () => {
   const plan = ['REPL[a]_BEGIN target=src/a.js mode=modify', 'HELLO', 'REPL[a]_END'].join('\n');
@@ -76,7 +76,7 @@ check('prose-on-code-target-is-malformed', () => {
 });
 check('code-file-not-frozen-blocks-done', () => {
   const dir = sandbox({ 'checks/x.mjs': 'CONTENT\n', 'docs/a.md': 'D\n' });
-  const plan = [...FILES_HEAD, '| `checks/x.mjs` | 工具 | 代码 |', '| `docs/a.md` | 文档 | 文档 |',
+  const plan = [...FILES_HEAD, '| Create | `checks/x.mjs` |', '| Create | `docs/a.md` |',
     'REPL[a]_BEGIN target=docs/a.md mode=prose', 'D', 'REPL[a]_END'].join('\n');
   const r = verifyReplacementFidelity({ planText: plan, workspace: dir });
   assert.match(r.fidelity, /partial:code:checks\/x\.mjs$/);
@@ -84,7 +84,7 @@ check('code-file-not-frozen-blocks-done', () => {
 });
 check('code-file-frozen-applied-is-done', () => {
   const dir = sandbox({ 'checks/x.mjs': 'CONTENT LINE\n' });
-  const plan = [...FILES_HEAD, '| `checks/x.mjs` | 工具 | 代码 |',
+  const plan = [...FILES_HEAD, '| Create | `checks/x.mjs` |',
     FENCE, 'CONTENT LINE', FENCE,
     'REPL[a]_BEGIN target=checks/x.mjs mode=create', 'CONTENT LINE', 'REPL[a]_END'].join('\n');
   const r = verifyReplacementFidelity({ planText: plan, workspace: dir });
@@ -96,7 +96,116 @@ check('target-outside-workspace-is-malformed', () => {
     'REPL[a]_BEGIN target=../evil.js mode=modify', 'HELLO', 'REPL[a]_END'].join('\n');
   const r = verifyReplacementFidelity({ planText: plan, workspace: dir });
   assert.match(r.fidelity, /partial:a$/);
-  assert.match(r.rows[0], /reason=target-outside-workspace/);
+  assert.match(r.rows[0], /reason=target-unparsable/);
+});
+// —— A1：REPL 词法边界（未围栏 body 注释/围栏内 END 不得截断，后继块仍解析）——
+check('repl-two-blocks-declaration-and-successor', () => {
+  const plan = [
+    FENCE, 'BODY A', FENCE,
+    'REPL[a]_BEGIN target=src/a.js mode=modify', 'BODY A', 'REPL[a]_END',
+    FENCE, 'BODY B', FENCE,
+    'REPL[b]_BEGIN target=src/b.js mode=modify', 'BODY B', 'REPL[b]_END',
+  ].join('\n');
+  const entries = parseReplacementContract(plan);
+  assert.equal(entries.length, 2, JSON.stringify(entries));
+  assert.deepEqual(entries.map((e) => [e.id, e.target, e.mode, e.body, e.error]),
+    [['a', 'src/a.js', 'modify', 'BODY A', null], ['b', 'src/b.js', 'modify', 'BODY B', null]]);
+  const declared = parseDeclaredReplacementBlocks(plan);
+  assert.ok(declared.has('BODY A') && declared.has('BODY B'), JSON.stringify([...declared]));
+});
+check('repl-unpaired-comment-start-in-body-does-not-swallow-end', () => {
+  const plan = ['REPL[a]_BEGIN target=src/a.js mode=modify', 'const s = "<!--";', 'CODE LINE', 'REPL[a]_END'].join('\n');
+  const entries = parseReplacementContract(plan);
+  assert.equal(entries.length, 1, JSON.stringify(entries));
+  assert.equal(entries[0].error, null, JSON.stringify(entries));
+  assert.equal(entries[0].body, 'const s = "<!--";\nCODE LINE');
+});
+check('repl-closed-html-literal-in-body', () => {
+  const plan = ['REPL[a]_BEGIN target=src/a.js mode=modify', '<!-- note -->', 'CODE LINE', 'REPL[a]_END'].join('\n');
+  const entries = parseReplacementContract(plan);
+  assert.equal(entries.length, 1, JSON.stringify(entries));
+  assert.equal(entries[0].error, null, JSON.stringify(entries));
+  assert.equal(entries[0].body, '<!-- note -->\nCODE LINE');
+});
+check('repl-embedded-fence-with-same-name-end', () => {
+  const plan = [
+    'REPL[a]_BEGIN target=src/a.js mode=modify', FENCE, 'REPL[a]_END', FENCE, 'REPL[a]_END',
+    'REPL[b]_BEGIN target=src/b.js mode=modify', 'BODY B', 'REPL[b]_END',
+  ].join('\n');
+  const entries = parseReplacementContract(plan);
+  assert.equal(entries.length, 2, JSON.stringify(entries));
+  assert.equal(entries[0].error, null, JSON.stringify(entries));
+  assert.equal(entries[0].body, 'REPL[a]_END', JSON.stringify(entries[0]));
+  assert.equal(entries[1].id, 'b', JSON.stringify(entries));
+  assert.equal(entries[1].body, 'BODY B');
+});
+check('repl-body-step-id-lines-inert', () => {
+  const plan = [
+    'REPL[a]_BEGIN target=src/a.js mode=modify',
+    'FINAL_REVIEW_CONTRACT_BEGIN',
+    'STEP_ID=evil',
+    'FINAL_REVIEW_CONTRACT_END',
+    'REPL[a]_END',
+    'FINAL_REVIEW_CONTRACT_BEGIN',
+    'STEP_ID=step-1',
+    'FINAL_REVIEW_CONTRACT_END',
+  ].join('\n');
+  assert.deepEqual(readFinalStepIds(plan), ['step-1'], JSON.stringify(readFinalStepIds(plan)));
+  const r = verifyReplacementFidelity({ planText: plan, workspace: sandbox({}) });
+  assert.ok(!r.rows.some((row) => /malformed-step-id/.test(row)), JSON.stringify(r.rows));
+});
+check('repl-outer-comment-pseudo-block-not-parsed', () => {
+  const plan = ['<!--', 'REPL[a]_BEGIN target=src/a.js mode=modify', 'BODY', 'REPL[a]_END', '-->', 'REPL[b]_BEGIN target=src/b.js mode=modify', 'BODY B', 'REPL[b]_END'].join('\n');
+  const entries = parseReplacementContract(plan);
+  assert.deepEqual(entries.map((e) => e.id), ['b'], JSON.stringify(entries));
+});
+check('repl-wrong-id-end-is-unterminated', () => {
+  const plan = ['REPL[a]_BEGIN target=src/a.js mode=modify', 'BODY', 'REPL[b]_END'].join('\n');
+  const entries = parseReplacementContract(plan);
+  assert.equal(entries.length, 1, JSON.stringify(entries));
+  assert.equal(entries[0].error, 'unterminated', JSON.stringify(entries));
+});
+
+// D4 同构：未闭合块吞没其后 BEGIN 声明——补记 swallowed-by-unterminated，不静默消失。
+check('unterminated-block-swallowed-begin-recorded', () => {
+  const plan = [
+    'REPL[a]_BEGIN target=src/a.js mode=modify',
+    'body-a-never-closed',
+    'REPL[b]_BEGIN target=src/b.js mode=create',
+    'body-b',
+    'REPL[b]_END',
+  ].join('\n');
+  const entries = parseReplacementContract(plan);
+  assert.equal(entries[0].id, 'a');
+  assert.equal(entries[0].error, 'unterminated', JSON.stringify(entries));
+  assert.ok(entries.some((e) => e.id === 'b' && e.error === 'swallowed-by-unterminated'), '被吞没的 BEGIN 须留痕: ' + JSON.stringify(entries));
+});
+// —— D H4：路径规范化等价与拒收（core riskNormalizePath 单源）——
+check('repl-target-path-aliases-equivalent', () => {
+  const dir = sandbox({ 'checks/a.mjs': 'HELLO\n' });
+  const results = [];
+  for (const target of ['checks/a.mjs', 'checks/./a.mjs', 'checks//a.mjs', 'a/../checks/a.mjs']) {
+    const plan = [...FILES_HEAD, '| Modify | `checks/a.mjs` |',
+      FENCE, 'HELLO', FENCE,
+      'REPL[a]_BEGIN target=' + target + ' mode=modify', 'HELLO', 'REPL[a]_END'].join('\n');
+    const r = verifyReplacementFidelity({ planText: plan, workspace: dir });
+    results.push({ target, fidelity: r.fidelity, status: (r.rows[0] || '').match(/status=(\S+)/)?.[1] || '' });
+  }
+  for (const res of results) {
+    assert.equal(res.fidelity, 'REPLACEMENT_FIDELITY=done', JSON.stringify(results));
+    assert.equal(res.status, 'applied', JSON.stringify(results));
+  }
+});
+check('repl-target-absolute-and-drive-unparsable', () => {
+  for (const target of ['../evil.js', 'C:/x.js', '/etc/x.js', '//host/share/x.js']) {
+    const dir = sandbox({ 'src/a.js': 'HELLO\n' });
+    const plan = [FENCE, 'HELLO', FENCE,
+      'REPL[a]_BEGIN target=' + target + ' mode=modify', 'HELLO', 'REPL[a]_END'].join('\n');
+    const r = verifyReplacementFidelity({ planText: plan, workspace: dir });
+    assert.match(r.fidelity, /partial:a$/, target + ' :: ' + JSON.stringify(r.rows));
+    assert.match(r.rows[0], /status=malformed/, target + ' :: ' + r.rows[0]);
+    assert.match(r.rows[0], /reason=target-unparsable/, target + ' :: ' + r.rows[0]);
+  }
 });
 check('target-symlink-is-malformed-or-skipped', () => {
   const dir = sandbox({ 'src/real.js': 'HELLO\n' });
@@ -136,6 +245,27 @@ check('cli-exit-0-when-all-applied', () => {
   assert.equal(r.status, 0, r.stdout + r.stderr);
   assert.match(r.stdout, /REPLACEMENT_FIDELITY=done/);
 });
+check('malformed-step-id-in-contract-block-fail-closed', () => {
+  // 畸形 STEP_ID= 行（大小写/空格/值含空格）不得静默丢失收窄 requiredSteps——
+  //   须产生 status=malformed 回执，fidelity 非 done（fail-closed）。
+  for (const bad of ['step_id=a', 'STEP_ID =a', 'STEP_ID=a b', 'STEP_ID=']) {
+    const plan = ['FINAL_REVIEW_CONTRACT_BEGIN', bad, 'FINAL_REVIEW_CONTRACT_END',
+      FENCE, 'HELLO', FENCE,
+      'REPL[a]_BEGIN target=src/a.js mode=modify', 'HELLO', 'REPL[a]_END'].join('\n');
+    const r = verifyReplacementFidelity({ planText: plan, workspace: sandbox({ 'src/a.js': 'HELLO' }), requiredSteps: ['a'] });
+    assert.ok(r.rows.some((row) => /status=malformed.*reason=malformed-step-id/.test(row)),
+      bad + ' 须产生 malformed-step-id 回执: ' + JSON.stringify(r.rows));
+    assert.notEqual(r.fidelity, 'REPLACEMENT_FIDELITY=done', bad + ' 不得 done');
+  }
+});
+check('case-variant-repl-begin-is-malformed-not-silent', () => {
+  // 大小写变体 REPL_BEGIN 既非合法 BEGIN 也不得静默消失——须记 malformed 回执计入 failures。
+  const plan = ['repl[a]_BEGIN target=src/a.js mode=modify', 'HELLO', 'REPL[a]_END'].join('\n');
+  const r = verifyReplacementFidelity({ planText: plan, workspace: sandbox({ 'src/a.js': 'HELLO' }) });
+  assert.ok(r.rows.some((row) => /status=malformed/.test(row)), JSON.stringify(r.rows));
+  assert.notEqual(r.fidelity, 'REPLACEMENT_FIDELITY=done', JSON.stringify(r.rows));
+});
+
 check('malformed-begin-header-is-malformed', () => {
   const plan = ['REPL[a]_BEGIN target=src/a.js mode=edit', 'CONTENT', 'REPL[a]_END'].join('\n');
   const r = verifyReplacementFidelity({ planText: plan, workspace: sandbox({}) });
@@ -209,23 +339,78 @@ check('cli-exit-1-when-not-applied', () => {
   assert.match(r.stdout, /status=not_applied/);
 });
 
-check('prose-on-extensionless-code-target-is-malformed', () => {
+// 无扩展名逻辑 Create/Modify 目标（bin/foo）按代码对待：未提供 mode=modify|create 冻结块
+//   时不得 done（fail-open 封死）；纯 UI/纯文档名豁免保留。
+check('extensionless-logic-target-prose-is-malformed', () => {
   const dir = sandbox({ 'bin/foo': 'CONTENT\n' });
-  const plan = ['## Files（Create / Modify / Test）', '**Create**', '| 文件 | 用途 | 类型 |', '|---|---|---|',
-    '| `bin/foo` | CLI | 代码 |', 'REPL[p]_BEGIN target=bin/foo mode=prose', 'CONTENT', 'REPL[p]_END'].join('\n');
+  const plan = ['## Files（Create / Modify / Test）', '| 动作 | 文件 |', '|---|---|---|',
+    '| Create | `bin/foo` |', 'REPL[p]_BEGIN target=bin/foo mode=prose', 'CONTENT', 'REPL[p]_END'].join('\n');
   const r = verifyReplacementFidelity({ planText: plan, workspace: dir });
-  // Files 表把无扩展名的 `bin/foo` 标为「代码」⇒ codeFiles 亦含该路径，
-  // 故 prose 命中后同时记 p（prose-on-code-target）与 code:bin/foo（未冻结）。
-  assert.match(r.fidelity, /partial:p,code:bin\/foo$/);
+  assert.equal(r.fidelity, 'REPLACEMENT_FIDELITY=partial:p,code:bin/foo', JSON.stringify(r.rows));
   assert.match(r.rows[0], /reason=prose-on-code-target/);
-});
-check('code-file-extensionless-not-frozen-blocks-done', () => {
-  const dir = sandbox({ 'bin/foo': 'CONTENT\n' });
-  const plan = ['## Files（Create / Modify / Test）', '**Create**', '| 文件 | 用途 | 类型 |', '|---|---|---|',
-    '| `bin/foo` | CLI | 代码 |', 'REPL[a]_BEGIN target=docs/a.md mode=prose', 'D', 'REPL[a]_END'].join('\n');
-  const r = verifyReplacementFidelity({ planText: plan, workspace: dir });
-  assert.match(r.fidelity, /partial:code:bin\/foo$/);
   assert.ok(r.rows.some((row) => /code-file-not-frozen/.test(row) && /bin\/foo/.test(row)));
+});
+check('extensionless-logic-target-without-frozen-block-not-done', () => {
+  const dir = sandbox({ 'bin/foo': 'CONTENT\n', 'docs/a.md': 'D\n' });
+  const plan = ['## Files（Create / Modify / Test）', '| 动作 | 文件 |', '|---|---|---|',
+    '| Create | `bin/foo` |', 'REPL[a]_BEGIN target=docs/a.md mode=prose', 'D', 'REPL[a]_END'].join('\n');
+  const r = verifyReplacementFidelity({ planText: plan, workspace: dir });
+  assert.equal(r.fidelity, 'REPLACEMENT_FIDELITY=partial:code:bin/foo', JSON.stringify(r.rows));
+  assert.ok(r.rows.some((row) => /code-file-not-frozen/.test(row) && /bin\/foo/.test(row)));
+});
+check('fence-re-tilde-anchored-to-line-start', () => {
+  // F12：FENCE_RE 波浪号分支须行首锚定——正文含 `~~~` 的行不得被当作围栏候选，
+  //   与 invariants.scanFences 的单源围栏口径一致（修复前 ^`{3}|~{3} 波浪号无锚）。
+  const src = ['REPL[a]_BEGIN target=checks/x.mjs mode=create',
+    'const s = "~~~ not a fence";',
+    'CONTENT', 'REPL[a]_END'].join('\n');
+  const entries = parseReplacementContract(src);
+  assert.equal(entries.length, 1, JSON.stringify(entries));
+  assert.equal(entries[0].error, null, JSON.stringify(entries));
+  assert.match(entries[0].body, /const s = /, JSON.stringify(entries));
+});
+
+check('extensionless-logic-target-frozen-block-unverifiable', () => {
+  // 收敛修契约：无扩展名逻辑目标注释语法不可识别 → unverifiable（交人类裁决），
+  //   不得恒等掩码定 applied（「冻结注释行即计 applied」绕过面封死）。Round A 门控语义不变：
+  //   仍入 codeFiles、仍受 code-file-not-frozen/prose 拒收约束，仅判定变为 unverifiable。
+  const dir = sandbox({ 'bin/foo': 'CONTENT\n' });
+  const plan = ['## Files', '| 动作 | 文件 |', '|---|---|',
+    '| Create | `bin/foo` |', FENCE, 'CONTENT', FENCE,
+    'REPL[a]_BEGIN target=bin/foo mode=create', 'CONTENT', 'REPL[a]_END'].join('\n');
+  const r = verifyReplacementFidelity({ planText: plan, workspace: dir });
+  assert.equal(r.fidelity, 'REPLACEMENT_FIDELITY=partial:a', JSON.stringify(r.rows));
+  assert.ok(r.rows.some((row) => /status=unverifiable/.test(row) && /reason=comments-unverifiable/.test(row)), JSON.stringify(r.rows));
+});
+check('extensionless-comment-only-frozen-block-unverifiable-not-applied', () => {
+  // 绕过回归：把注释行冻结为「变更」（Makefile '# CONTENT'）不得计 applied——
+  //   修复前恒等掩码 → rangeFullyInComments 恒 false → done（绕过成立＝红）；修复后 unverifiable。
+  const dir = sandbox({ Makefile: 'TARGET:\n# CONTENT\n' });
+  const plan = ['## Files', '| 动作 | 文件 |', '|---|---|',
+    '| Create | `Makefile` |', FENCE, 'TARGET:', '# CONTENT', FENCE,
+    'REPL[a]_BEGIN target=Makefile mode=create', 'TARGET:', '# CONTENT', 'REPL[a]_END'].join('\n');
+  const r = verifyReplacementFidelity({ planText: plan, workspace: dir });
+  assert.ok(r.rows.some((row) => /status=unverifiable/.test(row)), JSON.stringify(r.rows));
+  assert.equal(r.rows.some((row) => /status=applied/.test(row)), false, JSON.stringify(r.rows));
+});
+check('extensionless-pure-doc-frozen-block-still-applied', () => {
+  // 纯文档基名钉住：README 冻结块走恒等原文逐字匹配（文档先例，与 .txt 同构），仍 applied/done。
+  const dir = sandbox({ README: 'CONTENT\n' });
+  const plan = ['## Files', '| 动作 | 文件 |', '|---|---|',
+    '| Modify | `README` |', FENCE, 'CONTENT', FENCE,
+    'REPL[a]_BEGIN target=README mode=create', 'CONTENT', 'REPL[a]_END'].join('\n');
+  const r = verifyReplacementFidelity({ planText: plan, workspace: dir });
+  assert.equal(r.fidelity, 'REPLACEMENT_FIDELITY=done', JSON.stringify(r.rows));
+  assert.match(r.rows[0], /status=applied/);
+});
+check('extensionless-pure-doc-basename-exempt', () => {
+  // 纯文档豁免：README/LICENSE 等无扩展名约定文档名不入 codeFiles。
+  const dir = sandbox({ README: 'CONTENT\n', 'docs/a.md': 'D\n' });
+  const plan = ['## Files', '| 动作 | 文件 |', '|---|---|',
+    '| Modify | `README` |', 'REPL[a]_BEGIN target=README mode=prose', 'CONTENT', 'REPL[a]_END'].join('\n');
+  const r = verifyReplacementFidelity({ planText: plan, workspace: dir });
+  assert.equal(r.fidelity, 'REPLACEMENT_FIDELITY=done', JSON.stringify(r.rows));
+  assert.match(r.rows[0], /status=prose_skip/);
 });
 check('fenced-step-id-not-counted', () => {
   const dir = sandbox({ 'src/a.js': 'HELLO\n' });
@@ -328,6 +513,16 @@ check('cli-out-manifest-dir-without-manifest-flag-refuses-overwrite', () => {
   assert.match(r.stdout, /partial:out-refuse-overwrite/);
   assert.equal(fs.readFileSync(path.join(dir, '.kilo/plans/test-evidence/m.md'), 'utf8'), 'OLD\n');
 });
+// A-2 红（R2 形状）：manifest 目标比较必须对不可规范化路径默认拒收——
+//   normTarget 为 null/空串时两侧「相等」不构成同一目标（null===null 曾绕过 out-refuse-overwrite）。
+check('manifest-target-comparison-rejects-unparsable', () => {
+  assert.equal(typeof rcNs.sameManifestTarget, 'function', '缺少单源比较入口 sameManifestTarget（契约缺失红）');
+  assert.equal(rcNs.sameManifestTarget(null, null), false, '两侧均不可解析不得判为同一 manifest 目标');
+  assert.equal(rcNs.sameManifestTarget('', ''), false, '两侧空串不得判为同一 manifest 目标');
+  assert.equal(rcNs.sameManifestTarget(null, 'a/b.md'), false, '单侧不可解析不得判等');
+  assert.equal(rcNs.sameManifestTarget('mcp/./x.md', 'mcp/x.md'), true, '可规范化路径的等价归一保持不变');
+});
+
 check('cli-out-manifest-dir-with-matching-manifest-flag-overwrites', () => {
   const dir = sandbox({ 'src/a.js': 'HELLO\n', '.kilo/plans/test-evidence/m.md': 'OLD\n' });
   const planPath = writePlan(dir, [FENCE, 'HELLO', FENCE,
@@ -694,6 +889,38 @@ check('ps1-indented-herestring-terminator-comment-after-not-applied', () => {
   const r = verifyReplacementFidelity({ planText: plan, workspace: dir });
   assert.match(r.fidelity, /partial:a$/, JSON.stringify(r.rows));
   assert.match(r.rows[0], /status=not_applied/);
+});
+
+// —— D1/D12 分叉收口（词法单源轮）：注释内的 REPL/STEP_ID/契约界标在渲染 markdown 不可见，
+// 不得参与保真识别（修复前 fencedMask 围栏盲注释 → 幽灵条目 = 红）；.md 目标注释掩蔽从 D12。——
+check('html-comment-hidden-repl-block-invisible', () => {
+  const plan = ['<!--', 'REPL[ghost]_BEGIN target=src/a.js mode=modify', 'HELLO', 'REPL[ghost]_END', '-->', 'body'].join('\n');
+  const e = parseReplacementContract(plan);
+  assert.equal(e.length, 0, JSON.stringify(e));
+});
+check('html-comment-hidden-repl-cannot-satisfy-code-frozen', () => {
+  // 端到端：Files 表代码文件 + 注释掩蔽的 REPL 声明——修复前幽灵条目满足 code-file-not-frozen
+  // 覆盖且 body 命中可见声明块 → done（fail-open）；修复后必须 partial 且留 code-file-not-frozen 回执。
+  const dir = sandbox({ 'checks/x.mjs': 'CONTENT\n' });
+  const plan = [...FILES_HEAD, '| Create | `checks/x.mjs` |',
+    FENCE, 'CONTENT', FENCE,
+    '<!--', 'REPL[a]_BEGIN target=checks/x.mjs mode=create', 'CONTENT', 'REPL[a]_END', '-->'].join('\n');
+  const r = verifyReplacementFidelity({ planText: plan, workspace: dir });
+  assert.notEqual(r.fidelity, 'REPLACEMENT_FIDELITY=done', JSON.stringify(r.rows));
+  assert.ok(r.rows.some((row) => /code-file-not-frozen/.test(row)), JSON.stringify(r.rows));
+});
+check('html-comment-hidden-stepid-not-collected', () => {
+  const plan = ['FINAL_REVIEW_CONTRACT_BEGIN', '<!--', 'STEP_ID=ghost', '-->', 'STEP_ID=real', 'FINAL_REVIEW_CONTRACT_END'].join('\n');
+  assert.deepEqual(readFinalStepIds(plan), ['real']);
+});
+check('md-target-backtick-comment-not-masked', () => {
+  // D12：反引号代码 span 内 `<!--` 不开注释——冻结行在真实内容中，必须判 applied
+  // （修复前 maskHtmlComments 朴素正则从反引号内 `<!--` 掩到后方 -->，冻结行被吞 → not_applied = 红）。
+  const dir = sandbox({ 'docs/a.md': '`<!--` literal\nFROZEN LINE\nlater -->\n' });
+  const plan = [FENCE, 'FROZEN LINE', FENCE,
+    'REPL[a]_BEGIN target=docs/a.md mode=modify', 'FROZEN LINE', 'REPL[a]_END'].join('\n');
+  const r = verifyReplacementFidelity({ planText: plan, workspace: dir });
+  assert.equal(r.fidelity, 'REPLACEMENT_FIDELITY=done', JSON.stringify(r.rows));
 });
 
 console.log(failures === 0 ? 'REPLACEMENT-CONTRACT SELFTEST ALL OK' : 'REPLACEMENT-CONTRACT SELFTEST FAILURES=' + failures);

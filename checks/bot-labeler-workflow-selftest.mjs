@@ -143,7 +143,7 @@ check('workflow-declares-pull-request-review-submitted-trigger',
 // --- A04：auto-fill 完成唤醒——commit status 写入无 Actions 触发器类型，workflow_run
 //     （仅 Auto Fill 工作流、types:[completed]）是消费端获知"生产端已完成"的唯一可信唤醒面。---
 check('workflow-declares-workflow-run-completed-trigger',
-  /workflow_run:\s*\n\s*workflows:\s*\['Auto Fill PR Title and Body'\]\s*\n\s*types:\s*\[completed\]/.test(wfText));
+  /workflow_run:\s*\n\s*workflows:\s*\['Auto Fill PR Title and Change Digest'\]\s*\n\s*types:\s*\[completed\]/.test(wfText));
 check('workflow-sync-labels-if-admits-workflow-run-event',
   /github\.event_name == 'workflow_run'\)/.test(wfText));
 check('workflow-resolve-pr-derives-head-from-workflow-run',

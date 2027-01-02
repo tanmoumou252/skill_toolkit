@@ -46,7 +46,7 @@ on:
   #   head 归因走 workflow_run.head_sha，旧 head 由 Round Guard 拒绝；失败运行只重评出 stale
   #   （synced 判据仍只认 commit status＋run 记录双佐证，唤醒事件本身不携带裁决权）。
   workflow_run:
-    workflows: ['Auto Fill PR Title and Body']
+    workflows: ['Auto Fill PR Title and Change Digest']
     types: [completed]
 
 # PR 解析完成后由 sync-labels job 以 PR 编号串行；无法归因的 check_run 不进入写标签 job。

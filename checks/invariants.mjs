@@ -20,6 +20,10 @@ import {
   GATES,
   PAIRED,
   REQUIRED_IDENTIFIERS,
+  codebuddyToolAllowed,
+  isCodebuddyReviewerPath,
+  parseCodebuddyFrontmatter,
+  CODEBUDDY_REVIEWER_MCP_TOOL,
   SIZE_BUDGET,
   SIZE_BUDGET_EXEMPT,
   skillSizeBudgetKey,
@@ -30,6 +34,23 @@ import {
 } from './registry.mjs';
 import { loadGovernanceSchema, runtimePackPath } from './governance-schema.mjs';
 import { BRANCH_PARITY_GATE_IDS } from './branch-parity.mjs';
+// REFERENCE_GATE_IDS 单源＝reference-gate.mjs 导出（与 BRANCH_PARITY_GATE_IDS 同范式）：
+// 闸 id 表只存一份，消费方 import 绑定；reference-gate-selftest 钉导出副本，本处不得另立本地副本。
+import { REFERENCE_GATE_IDS } from './reference-gate.mjs';
+import { createRequire } from 'node:module';
+// 围栏配对单源＝risk-tier-core.cjs riskFencePairs（与唯一解析器同 FENCE_RE 与闭合三条件，
+// 规则只此一处）；core 为无依赖 CJS 叶，createRequire 引载无环（先例：governance-schema.mjs）。
+const require = createRequire(import.meta.url);
+const createRiskCore = require('./risk-tier-core.cjs');
+const RISK_CORE = createRiskCore({ routine: { maxFiles: 3, codeOrConfig: false, enforcementOrSecurity: false, externalSideEffect: false, crossModule: false } });
+// 可见文本视图重导出（单源＝core riskVisibleText/riskVisibleLines）：消费方一律委托此处，
+// core 之外零手写围栏/注释在场态机。
+export const riskVisibleText = RISK_CORE.riskVisibleText;
+export const riskVisibleLines = RISK_CORE.riskVisibleLines;
+// 唯一解析器 IR 入口重导出：消费方直接选 lines[].view / inlines，不再经拼接字符串二次判定。
+export const parseMarkdownDoc = require('./markdown-parse.cjs').parseMarkdown;
+// A2 不可解析判定单源重导出（消费方一律委托 core，零本地词法实现）。
+export const riskBodyUnparsable = RISK_CORE.riskBodyUnparsable;
 
 export const STRUCTURAL_IDS = [
   'fence-all-closed',
@@ -38,6 +59,9 @@ export const STRUCTURAL_IDS = [
   'frontmatter-terminated',
   'frontmatter-keys-whitelist',
   'frontmatter-keys-required',
+  'codebuddy-official-tool-name',
+  'codebuddy-manual-mcp-isolation',
+  'codebuddy-reviewer-subagent-binding',
   'platform-key-leak',
   'kilocode-m2-no-edit-key',
   'kilocode-m7-bash-must-be-map',
@@ -63,11 +87,13 @@ export function allInvariantIds() {
   return [
     ...STRUCTURAL_IDS,
     ...ENTRY_GATE_IDS,
+    ...SKILL_DELIVERABLE_GATE_IDS,
   ...FRESHNESS_GATE_IDS,
   ...TOOL_PARITY_GATE_IDS,
     ...REVIEWER_CHECKLIST_PARITY_GATE_IDS,
     ...BRANCH_PARITY_GATE_IDS,
     ...COMMAND_BOUNDARY_PARITY_GATE_IDS,
+    ...REFERENCE_GATE_IDS,
     ...REQUIRED_SKILL_GATE_IDS,
     ...RUNTIME_GATE_IDS,
     ...RUNTIME_ROUTING_GATE_IDS,
@@ -154,14 +180,12 @@ export function stripFrontmatterAndMark(text) {
 // 闭合判定不再自带第二套规则，直接复用本文件 scanFences 的 pairs/unclosed 行集
 // （CommonMark 三条件：同字符、长度≥开围栏、标记后仅空白；反引号 info 含反引号行不开启亦不闭合；
 // 未闭合围栏→其后整段剥除），token 检查与正文剥除自此单源一致。
+// 可见文本剥除（单源）＝core riskVisibleText：围栏行→空行、HTML 注释 span→等长空白，
+//   保留行结构与列位；闭合判定与 scanFences 同源（CommonMark 三条件：同字符、长度≥开围栏、
+//   标记后仅空白；反引号 info 含反引号行不开启亦不闭合；未闭合围栏→其后整段剥除），
+//   此外注释内文本同样不可见——token 检查与正文剥除自此单源一致。
 export function stripFencedCode(text) {
-  const src = String(text);
-  const lines = src.split(/\r?\n/);
-  const { pairs, unclosed } = scanFences(src);
-  const inFence = new Set();
-  for (const p of pairs) for (let n = p.openLine; n <= p.closeLine; n += 1) inFence.add(n);
-  for (const o of unclosed) for (let n = o; n <= lines.length; n += 1) inFence.add(n);
-  return lines.filter((_, i) => !inFence.has(i + 1)).join('\n');
+  return riskVisibleText(text);
 }
 
 // —— 派发权载体派生（按编排拓扑，不枚举平台名）——
@@ -196,6 +220,9 @@ export const SCAN_ROOTS = ['kilocode', 'codebuddy', 'zcode', 'openchamber', 'ski
 export const NON_PLATFORM_ROOTS = ['checks', 'mcp', 'spec'];
 export const BUILD_ARTIFACT_ROOTS = ['node_modules'];
 export const ENTRY_GATE_IDS = ['unscanned-root-directory', 'unclassified-platform-file'];
+// 闸 C（磁盘手写技能 ⊆ DELIVERABLES）id 登记：id 登记使 allInvariantIds() 正向枚举含该闸
+// （run.mjs 零违规时输出 OK 行），杜绝绿色盲区。
+export const SKILL_DELIVERABLE_GATE_IDS = ['unlisted-skill-dir'];
 // 新鲜度闸 id 登记（单一事实源）：检测逻辑由 run.mjs 消费 freshnessFailures 承载，id 登记于此使
 // allInvariantIds() 正向枚举含该闸（run.mjs 零违规时输出 OK <id> 行），杜绝绿色盲区。
 export const FRESHNESS_GATE_IDS = ['generated-product-stale', 'generated-product-spec-error'];
@@ -246,6 +273,15 @@ export function unclassifiedPlatformFiles(files) {
     .map((f) => f.path);
 }
 
+// —— 手写技能登记差集（纯函数，只吃目录名与登记清单，不读磁盘）——
+// 磁盘 skills/ 与投影登记 DELIVERABLES 是两张皮：磁盘新增手写技能目录若未登记 DELIVERABLES，
+// 投影管线静默漏投（publish→branch-parity 均不咬），本函数把该差集显式化，由扫描入口大声
+// 报错（fail-loud）。runtime-* 为生成态产物、由 build-agents --check 托管，不属手写技能域，剔除。
+export function unlistedSkillDirs(diskDirs, deliverables) {
+  const listed = new Set(deliverables.filter((d) => /^skills\/[^/]+\/$/.test(d)).map((d) => d.slice('skills/'.length, -1)));
+  return diskDirs.filter((n) => !n.startsWith('runtime-') && !listed.has(n)).sort();
+}
+
 // 派生规则：平台存在编排器代理文件 <plat>/agents/plan-writer-sp.md ⇒ 派发权载体＝该 agent 文件；
 // 否则（子代理-only 平台，父会话即编排器）⇒ 派发权载体＝<plat>/AGENTS.md。精确等值判定，
 // 不用「前缀通配」——前缀通配会把派发义务扩散到无派发权的兄弟子代理文件上。
@@ -255,37 +291,12 @@ export function deriveDispatchCarrier(files, platform) {
   return paths.has(orchestrator) ? orchestrator : `${platform}/AGENTS.md`;
 }
 
-// —— 围栏状态机（CommonMark 语义）——
-// 开启：行首 0~3 空格后的连续 >=3 个 ` 或 ~
-// 闭合：同字符、长度 >= 开启长度、且标记后除空白外无内容（无 info string）
-// 围栏内部的其它行一律按内容处理，不开启新围栏（故 4 反引号可安全包住 3 反引号）
-const FENCE_RE = /^( {0,3})(`{3,}|~{3,})(.*)$/;
-
+// —— 围栏状态机：单源＝core riskFencePairs（CommonMark 语义：开启＝行首 0~3 空格后连续 >=3 个 `
+// 或 ~；闭合＝同字符、长度 >= 开启长度、标记后仅空白；反引号围栏 info 含反引号既不开启也不闭合；
+// 围栏内部其它行一律按内容处理，不开启新围栏——故 4 反引号可安全包住 3 反引号）——
+// 注释盲契约为有意：未闭合围栏闸不得被注释放宽（注释内嵌未闭合围栏仍判红）。
 export function scanFences(text) {
-  const lines = text.split(/\r?\n/);
-  const pairs = [];
-  const stack = [];
-  for (let i = 0; i < lines.length; i += 1) {
-    const m = FENCE_RE.exec(lines[i]);
-    if (!m) continue;
-    const marks = m[2];
-    const info = m[3];
-    const ch = marks[0];
-    const len = marks.length;
-    // CommonMark：反引号围栏的 info string 不得含反引号（含则该行是行内代码，既不开启也不闭合围栏）；
-    // 波浪号围栏无此限制（info 可含反引号）。
-    if (ch === '`' && info.includes('`')) continue;
-    if (stack.length > 0) {
-      const top = stack[stack.length - 1];
-      if (ch === top.ch && len >= top.len && info.trim() === '') {
-        pairs.push({ ...top, closeLine: i + 1 });
-        stack.pop();
-      }
-      continue;
-    }
-    stack.push({ ch, len, info: info.trim(), openLine: i + 1 });
-  }
-  return { pairs, unclosed: stack.map((f) => f.openLine) };
+  return RISK_CORE.riskFencePairs(text);
 }
 
 // Markdown 文档层常驻检测器：有序列表连续性 + 相邻重复 bullet（内联，复用本文件 scanFences）。
@@ -711,6 +722,38 @@ function checkRequiredSkills(files, push) {
   }
 }
 
+// —— CodeBuddy 官方工具对齐（结构化面）：官方字典 / manual 禁 MCP / reviewer 仅绑 subagent。
+// tools 列表解析共用 registry 的 parseCodebuddyFrontmatter（parseYamlish 对 `- item` 行失明）。
+export function codebuddyToolAlignmentFailures(files) {
+  const out = [];
+  for (const f of files) {
+    const cls = classify(f.path);
+    if (!cls || cls.id !== 'platform-agent' || platformOf(f.path) !== 'codebuddy') continue;
+    const fm = parseFrontmatter(f.text);
+    if (!fm.present || !fm.terminated) continue;
+    const { tools, scalars } = parseCodebuddyFrontmatter(
+      String(f.text).split(/\r?\n/).slice(1, fm.endLine - 1).join('\n'),
+    );
+    const manual = scalars.agentMode === 'manual';
+    for (const t of tools) {
+      if (!codebuddyToolAllowed(t, scalars.agentMode, f.path)) {
+        out.push({ id: 'codebuddy-official-tool-name', path: f.path, msg: '非法工具名: ' + t });
+      }
+    }
+    if (manual && (Object.prototype.hasOwnProperty.call(scalars, 'mcpServers')
+        || tools.some((t) => t.startsWith('mcp__')))) {
+      out.push({ id: 'codebuddy-manual-mcp-isolation', path: f.path, msg: 'manual agent 不得声明 mcpServers/mcp__*' });
+    }
+    if (isCodebuddyReviewerPath(f.path) && !manual) {
+      if (scalars.mcpServers !== 'plan-governor-subagent'
+          || !tools.includes(CODEBUDDY_REVIEWER_MCP_TOOL)) {
+        out.push({ id: 'codebuddy-reviewer-subagent-binding', path: f.path, msg: 'reviewer 须仅绑 plan-governor-subagent' });
+      }
+    }
+  }
+  return out;
+}
+
 // leaseScanFiles＝租约占用闸专用文件集（缺省回落 files）：run.mjs 将 mcp 根源文件显式注入，
 // 使名义扫描面（LEASE_TOKEN_FILE_RE 含 mcp）真实可达；其余闸门仍只消费 files（文档类判据
 // 不施加于代码文件）。
@@ -960,5 +1003,6 @@ export function runAll(files, leaseScanFiles = files) {
 
   checkRequiredSkills(files, push);
   checkRuntimeRouting(files, push);
+  for (const s of codebuddyToolAlignmentFailures(files)) push(s.id, s.path, s.msg);
   return v;
 }

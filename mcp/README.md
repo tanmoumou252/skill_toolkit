@@ -12,16 +12,27 @@ node mcp/webui.js
 
 ## 架构导航
 
-- plan-governor.js: 核心 MCP 服务，包含命令边界总表、双实例绑定与受控写/租约/台账工具
+- plan-governor.js: 常驻轻量权限核心 MCP 服务，包含命令边界总表、双实例绑定与受控写/租约/台账工具；初始化不加载 AST
+- plan-governor-ast.cjs: 重型 AST/IR 模块（冻结 CommonMark + markdown-ir 适配层），由 plan-governor.js 在首次重型消费（风险全文推导、报告语义行号化视图、台账解析注入）时懒加载；安装时须与 plan-governor.js 同目录一并部署，快速模式（ROUTINE）不加载本模块
 - ledger-scan-core.cjs: 台账扫描与回执单一事实源；plan-governor.js 运行时硬加载，安装时须与 plan-governor.js 同目录一并部署
 - webui.js / webui-client.html / webui-state.js: 零构建单页 WebUI 管理工作台（默认 127.0.0.1:3300）；部署 WebUI 时将三件放在同一目录。
+
+<!-- PRODUCTS-STRIP:BEGIN -->
+
 - tests/: 回归测试（plan-governor-regress.mjs）与沙箱探针
+
+<!-- PRODUCTS-STRIP:END -->
 
 ## 核心入口
 
 - 服务入口: `mcp/plan-governor.js`
 - WebUI 入口: `mcp/webui.js`
+
+<!-- PRODUCTS-STRIP:BEGIN -->
+
 - 回归测试: `mcp/tests/plan-governor-regress.mjs`
+
+<!-- PRODUCTS-STRIP:END -->
 
 **三工具路由表（受控执行面）**：
 

@@ -1,28 +1,23 @@
 // checks/schema-rule-executor.mjs — first-stage deterministic executor for machine-readable schema rules.
 // Pure evaluator only: consumes already-loaded schema rules plus in-memory file artifacts; no shell,
 // no file reads/writes, no Git, no environment mutation.
-import { scanFences } from './invariants.mjs';
+import { createRequire } from 'node:module';
+import { parseMarkdownDoc, riskBodyUnparsable } from './invariants.mjs';
+
+const require = createRequire(import.meta.url);
+const { parseMarkdown } = require('./markdown-parse.cjs');
 
 const SUPPORTED_KINDS = new Set(['required_text', 'forbidden_cooccurrence', 'required_all_tokens', 'forbidden_pattern']);
 
-// forbidden_cooccurrence 专用围栏剥离（围栏状态机单一事实源＝checks/invariants.mjs scanFences，
-//   口径与 final-review-contract.mjs stripFences 一致）：共现判定仅在围栏外文本生效。合规的
-//   ERRATA 形态报告（spec/blocks/body-shared-pr-reviewer.md g105：原 VERDICT 行引用以闭合围栏
-//   承载）+ 非零 LEDGER_SCAN 不得再被误拦——围栏内示例/复写行不参与共现匹配。
+// forbidden_cooccurrence 专用围栏剥离（唯一解析器的 commentBlind 策略参数：围栏状态
+//   注释盲、注释文本照常保留——共现判定仅在围栏外文本生效，注释内 LEDGER_SCAN 仍触发，
+//   方向＝更严）：合规的 ERRATA 形态报告（spec/blocks/body-shared-pr-reviewer.md g105：
+//   原 VERDICT 行引用以闭合围栏承载）+ 非零 LEDGER_SCAN 不得再被误拦——围栏内示例/
+//   复写行不参与共现匹配。围栏行（含未闭合尾段）置空保行结构，非围栏行取源行原文。
 function stripFenced(text) {
-  const source = String(text || '');
-  const lines = source.split(/\r?\n/);
-  const { pairs, unclosed } = scanFences(source);
-  const fenced = new Array(lines.length).fill(false);
-  for (const pair of pairs) {
-    const start = Math.max(0, pair.openLine - 1);
-    const end = Math.min(lines.length - 1, pair.closeLine - 1);
-    for (let i = start; i <= end; i += 1) fenced[i] = true;
-  }
-  for (const openLine of unclosed) {
-    for (let i = Math.max(0, openLine - 1); i < lines.length; i += 1) fenced[i] = true;
-  }
-  return lines.map((line, i) => (fenced[i] ? '' : line)).join('\n');
+  return parseMarkdown(String(text || ''), { commentBlind: true }).lines
+    .map((lv) => (lv.kind === 'fence-open' || lv.kind === 'fence' || lv.kind === 'fence-close' ? '' : lv.source))
+    .join('\n');
 }
 
 // 「末次有效裁决」：按行序扫描围栏外文本，取最末一条 `VERDICT:` 行；无裁决行返回 null。
@@ -34,9 +29,9 @@ function stripFenced(text) {
 //   空白与 CR——`VERDICT: GO`、`VERDICT: GO `、`VERDICT: GO\r` 均算有效裁决；
 //   `VERDICT: GO, maybe`、`VERDICT: GO!`、`VERDICT: GO（待确认）` 等带说明文字的行不算。
 const LAST_VERDICT_RE = /^VERDICT:\s*(GO|NO-GO|ESCALATE_TO_HUMAN)[\t \r]*$/;
-function lastEffectiveVerdict(outsideFence) {
+function lastEffectiveVerdict(views) {
   let last = null;
-  for (const line of String(outsideFence || '').split('\n')) {
+  for (const line of Array.isArray(views) ? views : String(views || '').split('\n')) {
     const m = LAST_VERDICT_RE.exec(line);
     if (m) last = m[1];
   }
@@ -87,9 +82,11 @@ function compileRule(rule) {
 
 function parseFrontmatter(text) {
   const lines = String(text || '').split(/\r?\n/);
-  if ((lines[0] || '').trim() !== '---') return { present: false, tools: [] };
+  if ((lines[0] || '').trim() !== '---') return { present: false, tools: [], unparsable: false };
   const end = lines.findIndex((line, index) => index > 0 && line.trim() === '---');
-  if (end < 0) return { present: false, tools: [] };
+  // D4 同构：开首 --- 在场但无闭合 --- 时不与「无 frontmatter」混为一谈——记 unparsable
+  //   留痕（豁免面本就 fail-closed：present=false → use_skill 豁免不生效 → 必需 token 违规）。
+  if (end < 0) return { present: false, tools: [], unparsable: true };
   const tools = [];
   let inTools = false;
   let toolsIndent = -1;
@@ -133,7 +130,7 @@ function parseFrontmatter(text) {
     }
     if (line.trim() !== '' && !/^[ \t]+/.test(line)) inTools = false;
   }
-  return { present: true, tools };
+  return { present: true, tools, unparsable: false };
 }
 
 export function evaluateSchemaRules(files, options) {
@@ -146,28 +143,43 @@ export function evaluateSchemaRules(files, options) {
     for (const file of files || []) {
       const path = file && typeof file.path === 'string' ? file.path : '';
       const text = file && typeof file.text === 'string' ? file.text : '';
-      const fm = parseFrontmatter(text);
+      // 作用域先行：作用域外文件不进入本规则的任何判定（包括不可解析拒收）——
+      //   不可解析检查先于作用域过滤会让 scope=^skills/ 的规则误报 docs/ 等作用域外文件。
       if (!rule.scopeRe.test(path)) continue;
+      // A2 不可解析通道：作用域内正文含跨行跨度退化标记 → 拒收（记违规，不静默放行）。
+      if (riskBodyUnparsable(text)) {
+        violations.push({ id: 'schema-rule-' + rule.id, path, msg: 'body-unparsable: 正文不可解析，fail-closed 拒收' });
+        continue;
+      }
+      const fm = parseFrontmatter(text);
       if (rule.kind === 'required_text') {
-        const satisfied = text.includes(rule.value) || (rule.allowUseSkill === true && fm.present && fm.tools.includes('use_skill'));
+        // 在场类判定消费唯一解析器的逐行视图（围栏行 view 为空、注释掩蔽为等长空白）：
+        //   必需 token 仅藏于注释/围栏不再算满足（fail-closed）。
+        const parsed = parseMarkdownDoc(text);
+        const satisfied = parsed.lines.some((lv) => lv.view.includes(rule.value)) || (rule.allowUseSkill === true && fm.present && fm.tools.includes('use_skill'));
         if (!satisfied) {
           violations.push({ id: 'schema-rule-' + rule.id, path, msg: rule.msg });
         }
         continue;
       }
       if (rule.kind === 'required_all_tokens') {
-        const missing = rule.values.filter((token) => !text.includes(token));
+        const parsed = parseMarkdownDoc(text);
+        const missing = rule.values.filter((token) => !parsed.lines.some((lv) => lv.view.includes(token)));
         if (missing.length > 0) {
           violations.push({ id: 'schema-rule-' + rule.id, path, msg: rule.msg + ' missing: ' + missing.join(',') });
         }
         continue;
       }
       if (rule.kind === 'forbidden_pattern') {
+        // 禁止类保持原始文本取严（注释/围栏内命中仍拦，fail-closed，不委托可见视图）。
         if (rule.valueRe.test(text)) {
           violations.push({ id: 'schema-rule-' + rule.id, path, msg: rule.msg });
         }
         continue;
       }
+      // 方向纪律：共现匹配（firstRe/secondRe）保持注释盲 stripFenced（注释内 LEDGER_SCAN 仍触发，
+      //   过严方向，不得因掩蔽而放宽）；仅「末次有效裁决」的豁免扫描面改用可见文本视图，
+      //   使注释内伪造的 VERDICT: NO-GO 无法洗白非零 LEDGER_SCAN×GO。
       const outsideFence = stripFenced(text);
       if (rule.firstRe.test(outsideFence) && rule.secondRe.test(outsideFence)) {
         // 末次有效裁决感知（作用域收窄）：仅 ledger-nonzero-go-forbidden 适用——该规则下
@@ -176,7 +188,7 @@ export function evaluateSchemaRules(files, options) {
         //   顺序无关共现即违规（自定义 {first:'^A$',second:'^B$'} 遇 A\nB\nVERDICT: NO-GO
         //   必须仍判违规，不得蹭末次裁决豁免）。
         if (LAST_VERDICT_RULE_IDS.has(rule.id)) {
-          const last = lastEffectiveVerdict(outsideFence);
+          const last = lastEffectiveVerdict(parseMarkdownDoc(text).lines.map((lv) => lv.view));
           if (last !== null && last !== 'GO') continue;
         }
         violations.push({ id: 'schema-rule-' + rule.id, path, msg: rule.msg });

@@ -17,23 +17,23 @@ slots: [g0, g1, g2, g3, g4, g5, g6, g7, g8, g9, g10, g11, g12, g13, g14, g15, g1
 {{g8}}
 {{g9}}2. 起草主计划（分段落笔，自步骤 1 即开始）：
 
-{{g10}}   - 计划必含 Goal、真实 `路径:行号` 证据、Global Constraints、Files（Create/Modify/Test）、排除项、成功标准、未验证假设、已运行核实清单；起草时以 `deriveRiskBasisFromPlan` 从 Files 表确定性推导 `RISK_BASIS` 与 `RISK_TIER`（缺参/冲突一律 GOVERNED），执行期实际 mode 只升不降（`single→cumulative` 须带真实 BASE_REF 并按实际 mode 重算 receipt，`cumulative→single` 拒绝）。
+{{g10}}   - 计划必含 Goal、真实 `路径:行号` 证据、Global Constraints、Files（Create/Modify/Test）、排除项、成功标准、未验证假设、已运行核实清单；Files 声明行须用封闭语法 ``| <ACTION> | `<path>` |``（ACTION∈Modify/Create/Test/修改/新增/测试，path 为单个不含空白、不含未转义 `|` 的反引号路径），Files 区其余可见内容一律判未消费路径事实、记 `files-action-cell-unparsed` 并强制 GOVERNED；起草时以 MCP 只读工具 `derive_risk_tier`（安装态机器消费入口；dev 态等价实现 `deriveRiskBasisFromPlan`）从 Files 表确定性推导 `RISK_BASIS` 与 `RISK_TIER`（缺参/冲突一律 GOVERNED），执行期实际 mode 只升不降（`single→cumulative` 须带真实 BASE_REF 并按实际 mode 重算 receipt，`cumulative→single` 拒绝）。
 {{g11}}   - 遵守 No-Placeholder：逻辑、接口或状态层 Modify 必须含完整逐字 Anchor 与 Replacement verbatim，禁 `...`/描述性占位；纯 UI 表现/样式层 Modify 可豁免逐字样式 Replacement，但必须锁定外部契约（Props、回调、可访问性属性与目标组件范围），且豁免不得扩及任何逻辑、状态或接口改动；步骤按 TDD 顺序排列并可独立验证。
 {{g12}}   - 计划正文必含「行为契约」节：每个钳制/托底/回退/门控/早退/防抖/重试/接线设计写明触发域、不该触发域、退化输入语义（无效测量值与"实测恰等于边界值"可区分）；每个持久化派生值给出触发空间×自愈矩阵；TDD Red 期望值一律由契约推导，严禁抄录当前实现或既有断言作 Oracle。计划含"清理既有台账"步骤时，须按 process-ledger-cleanup skill 的三档语义（全筛/粗筛/细筛）写明档位与高/中/低置信分级（起草只写档位声明，不跑台账盘点）；计划含变基/fixup/折叠/分支重建步骤时，须声明按 branch-surgery skill 协议起草（层≠分支、哈希每轮重取、断言与实现同提交）；打印给人类执行的命令按 command-delivery skill 口径自带前置守卫与预期回显。
 {{g13}}
 {{g14}}3. 分派影子起草代理独立重写对比计划与差集对账（首波单审，只做独立对账而非顺着主计划核对）：
-{{g15}}   - 影子审查分级（按风险定深度）：① 轻量模式（≤{{schema.reviewDepths.light.maxFiles}} 文件且纯文档）仅 Files 差集+Anchor 盘面核验；② 标准模式（{{schema.reviewDepths.standard.minFiles}}-{{schema.reviewDepths.standard.maxFiles}} 文件或含代码改动）完整影子起草+镜像差集+对抗性破坏推演；③ 深度模式（≥{{schema.reviewDepths.deep.minFiles}} 文件或跨模块重构）另加每改动文件≥1 破坏用例、每护栏"不该触发却触发"反例、每修复过修/欠修反例、每派生值触发×自愈矩阵（配额是下限；家族成员全枚举）。分级写入派发 prompt 首行（如 `【轻量模式】`）。
+{{g15}}   - 影子审查分级（按风险定深度）：① mini 模式（≤{{schema.reviewDepths.mini.maxFiles}} 文件且纯文档）仅 Files 差集+Anchor 盘面核验；② 标准模式（{{schema.reviewDepths.standard.minFiles}}-{{schema.reviewDepths.standard.maxFiles}} 文件或含代码改动）完整影子起草+镜像差集+对抗性破坏推演；③ 深度模式（≥{{schema.reviewDepths.deep.minFiles}} 文件或跨模块重构）另加每改动文件≥1 破坏用例、每护栏"不该触发却触发"反例、每修复过修/欠修反例、每派生值触发×自愈矩阵（配额是下限；家族成员全枚举）。分级写入派发 prompt 首行（如 `【mini 模式】`）；本分级仅 `RUN_MODE=full` 适用，`ROUTINE ⇒ RUN_MODE=fast` 不派 plan-reviewer、不写影子报告、不做本分级与 `DEPTH_BASIS=` 复核。
 {{g16}}   - 报告路径指定（`-shadow-plan.md` 后缀）：
 {{g17}}     - `报告路径：.kilo/plans/review/<主计划去 .md>-shadow-plan.md`
-{{g18}}   - 首轮定生死机制（标准/深度＝两段独立派发合计记 1 轮，第二段新会话续起，派发 prompt 须携带第一段草稿路径（`-shadow-draft.md`）与草稿原文；第二段派发前照常核对目标租约占用——逐字段核验并续持第一段同链租约，本链同目标占用或第一段产物不视为重复派发，其他链仍按租约判重拦截；租约由对账会话续持；轻量＝单会话；第二轮返工核验：标准/深度只读复用第一轮 `-shadow-draft.md`、仅写 `-r2-shadow-plan.md`，草稿缺失按「派发缺参」呈报，轻量模式复用第一轮正式报告与 Files 普查清单、不要求草稿（此豁免优先于其他"草稿缺失按派发缺参"要求；返工复核后若不再满足轻量前置＝Files ≤{{schema.reviewDepths.light.maxFiles}} 且无代码/配置改动，立即停止轻量返工、改派标准/深度两段式并呈报人类）；草稿不写 `VERDICT:`/`ATTACKS=`/`PENETRATIONS=`/`SHADOW_PASS=` 机读判定行（判定行只属第二段对账报告，第一段客观无从终裁，草稿缺判定行不违规）；同链第二轮返工派发不因本链上一轮产物被误判重复）：
-{{g19}}   - 审查深度自评须附机读元数据（分级不可由起草方单方降级）：无论是否首行 `【轻量模式】`，同一 prompt 均须另起一行给 `DEPTH_BASIS=<Files 实测文件数>|<改动文件数>|<是否代码或配置改动：是|否>`（取 Files 实测计数禁估算）。Reviewer 自行按元数据复核前置（轻量须 Files ≤{{schema.reviewDepths.light.maxFiles}} 且无代码/配置改动），复核结论优先于起草方标记；不一致不得降级，标 `DISPATCH_MODE_VIOLATED` 按标准模式补做完整影子起草再裁决。
+{{g18}}   - 首轮定生死机制（标准/深度＝两段独立派发合计记 1 轮，第二段新会话续起，派发 prompt 须携带第一段草稿路径（`-shadow-draft.md`）与草稿原文；第二段派发前照常核对目标租约占用——逐字段核验并续持第一段同链租约，本链同目标占用或第一段产物不视为重复派发，其他链仍按租约判重拦截；租约由对账会话续持；mini＝单会话；第二轮返工核验：标准/深度只读复用第一轮 `-shadow-draft.md`、仅写 `-r2-shadow-plan.md`，草稿缺失按「派发缺参」呈报，mini 模式复用第一轮正式报告与 Files 普查清单、不要求草稿（此豁免优先于其他"草稿缺失按派发缺参"要求；返工复核后若不再满足 mini 前置＝Files ≤{{schema.reviewDepths.mini.maxFiles}} 且无代码/配置改动，立即停止 mini 返工、改派标准/深度两段式并呈报人类）；草稿不写 `VERDICT:`/`ATTACKS=`/`PENETRATIONS=`/`SHADOW_PASS=` 机读判定行（判定行只属第二段对账报告，第一段客观无从终裁，草稿缺判定行不违规）；同链第二轮返工派发不因本链上一轮产物被误判重复）：
+{{g19}}   - 审查深度自评须附机读元数据（分级不可由起草方单方降级）：无论是否首行 `【mini 模式】`，同一 prompt 均须另起一行给 `DEPTH_BASIS=<Files 实测文件数>|<改动文件数>|<是否代码或配置改动：是|否>`（取 Files 实测计数禁估算）。Reviewer 自行按元数据复核前置（mini 须 Files ≤{{schema.reviewDepths.mini.maxFiles}} 且无代码/配置改动），复核结论优先于起草方标记；不一致不得降级，标 `DISPATCH_MODE_VIOLATED` 按标准模式补做完整影子起草再裁决。
 {{g20}}   - 缺席文件论证（缺口不可静默）：凡探索举证中出现真实 `路径:行号`、或与 Files 同目录同职责的邻近文件而未列入 Files 表的，必须在「明确不纳入的事项」节逐条列出并各给一行缺席理由；无理由视为漏列（完整性缺陷），等级按实际影响以四要素评定，不按"漏列"自动判 Critical。严禁把「明确不纳入的事项」当一次性打包排除未经逐条论证文件的场所。
 {{g21}}   - 证据动词口径统一为"先读 evidence 再逐条复跑"：派发 prompt 必须声明测试基线文件路径，并明确要求 Reviewer 先读该基线文件、再逐条复跑其中的每条命令并对照退出码；"仅对照"不构成复跑义务。**起草方自撰基线不得当独立参照系**——Reviewer 复跑受阻只能记"复跑受限"，不得以"起草方基线含真实物理日志"为由转为采信基线；复跑受阻记账按 Reviewer 侧"超时与拦截的复跑受限记账"执行。
 {{g22}}
 {{g23}}4. 主代理镜像差集仲裁与自洁回灌（最后写入闭环）：
 {{g24}}   - 先核验影子产物真伪（任一项不合格即废弃该产物、驳回重做）：
 {{g25}}     1. 物理在场：确认**第二段**产物 `-shadow-plan.md`（或 `-r2-shadow-plan.md`）真实落盘（缺文件判未完成驳回重派）；
-{{g26}}     2. 影子全文：确认含【第一部分：独立影子实现计划全文】；轻量模式豁免全文，以「开卷前 Files 普查清单 + Files 清单镜像差集 + Anchor 盘面核验」三节一体完备为准；
+{{g26}}     2. 影子全文：确认含【第一部分：独立影子实现计划全文】；mini 模式豁免全文，以「开卷前 Files 普查清单 + Files 清单镜像差集 + Anchor 盘面核验」三节一体完备为准；
 {{g27}}     3. 镜像对账：确认含【第二部分：双卷镜像差集对账表】；
 {{g28}}     4. 实跑比对：确认含【第三部分：盘面事实与命令复跑核验表】。
 {{g29}}
@@ -87,7 +87,7 @@ slots: [g0, g1, g2, g3, g4, g5, g6, g7, g8, g9, g10, g11, g12, g13, g14, g15, g1
 {{g68}}- [ ] 步骤 N：累积终验派发（PR-Reviewer Gate）
   派发前置条件（步骤 0~0c 全部满足方可派发）：
   0. 主计划围栏外逐行锁定 `LEDGER_REVIEW_MODE`、`LEDGER_SCAN_MODE`、`LEDGER_BASE_REF`、`LEDGER_SCOPE_DIRS`、`LEDGER_DOMAIN_WORDS`、`LEDGER_SELF_REFERENCE_MODE`；缺省自引用模式为 `external`，仅审查工具套件自身且已接受 scanner 版本一致性门时才用 `tool-suite`。报告参数头按 canonical projection 输出四个 `LEDGER_*` 键及 `SCOPE_DIRS`/`DOMAIN_WORDS`；PR 的 `BASE_REF` 与 ledger 的 `LEDGER_BASE_REF` 分属两键，single 模式后者为空值，严禁混用。计划必须携带「Ledger 参数（机器消费）」节：上述六个 `LEDGER_*` 参数在围栏外以独立整行逐行可解析形态锁定（行首键形态）；缺节或参数不可解析即由审查方判红。
-  0b. 主计划同时冻结唯一 `FINAL_REVIEW_CONTRACT_BEGIN/END` 块，逐行写 `REPORT_ROLE=final`/`REVIEW_SCOPE=FULL_PLAN`/派发参数/`DISPATCH_STRING`/`STEP_EXECUTION_REQUIRED=true`/逐 `STEP_ID=`；仅 `FINAL_REVIEW_CONTRACT` 冻结字段可产出 final 终验，缺块或追加自由口径即降 local，不得升格 final GO。存在第二轮返工时，冻结契约块须携带 `R2_REPORT_PATH` 与 `R2_DISPATCH_STRING`（r2 串相对 r1 串报告路径段不同；r1 为 single 且修复轮产生新提交时，r2 串须按三值规则改 cumulative，此时契约块另须冻结 `R2_MODE` 与 `R2_BASE_REF`，与 r2 串的模式/基线字段一一对账——两字段按「trim 非空」在场判据必须同在一缺即判 `R2_MODE_BASE_REF_INCOMPLETE`，声明而空串或白名单外取值判 `R2_MODE_INVALID`，与冻结串内 MODE token 缺失或失配判 `R2_DISPATCH_FIELD_CONFLICT`；模式未变时两字段可缺席，行为与旧契约一致）。两轮契约块一律同步冻结 `FROZEN_HEAD=<执行前实串>` 行首键（与派发串同值同源——接收端 FROZEN_HEAD 机闸的生产端写入规则，缺该键则机闸在生产中无对象可检，契约键与派发串内 token 分叉判 `FROZEN_HEAD_DISPATCH_CONFLICT`）。cumulative 派发前按审查终点规则只读重探 `git rev-parse HEAD` 时，契约块该键与派发串 `FROZEN_HEAD=` token 须同步更新为重探实串、禁止只改其一（重探失败即停手报告）。无第二轮则 R2 系字段全部缺席。 证据日志须携带 `STEP_EXECUTION_BEGIN/END` 块：逐 `STEP_ID` 行 `status=done`、`evidence=<路径:行>`、`test_exit=<退出码>`。`test_exit` 记录口径：填该步骤最终转绿命令（文档类豁免时为常驻不变式/checks 套件）的真实退出码；步骤 N-2 的验红命令本质非零退出，其退出码记入证据日志与豁免声明、不作为 `test_exit` 记录对象。`test_exit` 缺行或缺失、非零一律 `FINAL_UNVERIFIED`。
+  0b. 主计划同时冻结唯一 `FINAL_REVIEW_CONTRACT_BEGIN/END` 块，逐行写 `REPORT_ROLE=final`/`REVIEW_SCOPE=FULL_PLAN`/派发参数（强制键 `DISPATCH_SOURCE`/`DISPATCH_UNMODIFIED`、独立键 `MODE`/`BASE_REF`/`SCOPE_DIRS`/`EVIDENCE_LOG`/`REPORT_PATH`）/`DISPATCH_STRING`/`STEP_EXECUTION_REQUIRED=true`/逐 `STEP_ID=` 行（禁 `STEP_IDS=` 复数形态）；仅 `FINAL_REVIEW_CONTRACT` 冻结字段可产出 final 终验，缺块或追加自由口径即降 local，不得升格 final GO。存在第二轮返工时，冻结契约块须携带 `R2_REPORT_PATH` 与 `R2_DISPATCH_STRING`（r2 串相对 r1 串报告路径段不同；r1 为 single 且修复轮产生新提交时，r2 串须按三值规则改 cumulative，契约块另须冻结 `R2_MODE` 与 `R2_BASE_REF`——两字段按「trim 非空」在场判据须同在，一缺判 `R2_MODE_BASE_REF_INCOMPLETE`，空串或白名单外值判 `R2_MODE_INVALID`，与冻结串内 MODE token 缺失/失配判 `R2_DISPATCH_FIELD_CONFLICT`；模式未变时两字段可缺席，行为同旧契约）。两轮契约块一律同步冻结 `FROZEN_HEAD=<执行前实串>` 行首键（与派发串同值同源，分叉判 `FROZEN_HEAD_DISPATCH_CONFLICT`）。cumulative 派发前只读重探 `git rev-parse HEAD` 时，契约块该键与派发串 `FROZEN_HEAD=` token 须同步更新（重探失败即停手报告）。无第二轮则 R2 系字段全部缺席。 证据日志须携带 `STEP_EXECUTION_BEGIN/END` 块：逐 `STEP_ID` 行 `status=done`、`evidence=<路径:行>`、`test_exit=<退出码>`。`test_exit` 记录口径：填该步骤最终转绿命令（文档类豁免时为常驻不变式/checks 套件）的真实退出码；步骤 N-2 验红退出码记入证据日志与豁免声明、不作 `test_exit` 记录对象。`test_exit` 缺行、缺失或非零一律 `FINAL_UNVERIFIED`。
   0c. 替换块保真度核验义务：含代码 Modify/Create 的计划须写 `REPLACEMENT_REQUIRED=true`，PR 报告围栏外产出 `REPLACEMENT_PASS=done|partial:<缺项>`；Writer 须对每个逻辑/接口/状态 Replacement 逐块核 target 与 Files 表逐字一致、mode 与文件类型一致，REPL body 必须等于正文声明的围栏代码块完整内容（等值闸，禁收敛为片段），核验事实冻结进证据日志，否则 `FINAL_OK` 不可达。
 
   派发执行（前置条件 0~0c 已满足后进行）：派发前按 `git status --short -uall` 与提交区间探测选定串，随后按下述指令派发，选定的完整串形态如下；两种模式均须对 `??` 未跟踪文件逐一 `Read`：
@@ -102,6 +102,8 @@ slots: [g0, g1, g2, g3, g4, g5, g6, g7, g8, g9, g10, g11, g12, g13, g14, g15, g1
 {{g74}}
 
 ### 三、复审轮次熔断与人类终局
+
+派发下一轮前，对上一轮终稿调用 `validate_report_semantics`（计划复审附主计划全文），并传 `chainBase`（当前计划文件名去后缀后的链基 stem）；仅当返回的 `chainViolations`（当前链）非空时，无论 `pass` 为何，立即停止派发并判 `VERDICT: ESCALATE_TO_HUMAN`；历史链违规落入 `chainDiagnostics`（诊断，不阻断当前派发）；未传 `chainBase` 时 `chainViolations` 含全链违规（向后兼容）。空数组不免除其他门禁。
 
 {{g75}}
 {{g76}}3. 编号方言归一化：`rA`-`rF` 字母编号、`r1a`/`r1b` 半号、`p1`/`p2`/`pr1`/`t2`/`x1` 并行前缀一律折算轮次序数；同轮两段派发合计记 1 轮。

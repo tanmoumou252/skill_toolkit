@@ -207,12 +207,19 @@ check('tool-parity-role-parse-union-equivalence',
 //   zcode 两份 Reviewer 的 ledger_scan/verify_commit_closure 由 main 实例改绑 subagent 实例
 //   （复审面工具全量归 subagent 实例；实证 mcp/tests/plan-governor-regress.mjs verify-commit-
 //   closure-listed-subagent），subagent 分面由 6 增至 8，main 分面维持 10——由 manifest 新契约推导。
+//   validate_report_contract 只读工具两实例均可调（W5；spec 三 manifest
+//   声明面各增 main+subagent 两键）；derive_risk_tier 风险档位推导只读工具两实例均可调
+//   （RISK_BASIS 安装态机器消费入口；spec 三 manifest 声明面各增 main+subagent 两键），
+//   main 分面由 11 增至 12、subagent 分面由 9 增至 10——由 manifest 新契约推导。
+//   validate_report_semantics 报告值语义裁决只读工具两实例均可调（W6；spec 三 manifest
+//   声明面各增 main+subagent 两键），main 分面由 12 增至 13、subagent 分面由 10 增至 11——
+//   由 manifest 新契约推导。
 const realSurfaces = loadParity();
 const realFacets = realSurfaces.surfaces && realSurfaces.surfaces.facets;
 check('tool-parity-role-facets-real-manifest',
-  !!realFacets && realFacets.kilocode.main.size === 10 && realFacets.kilocode.subagent.size === 8
-  && realFacets.zcode.main.size === 10 && realFacets.zcode.subagent.size === 8
-  && realFacets.openchamber.main.size === 10 && realFacets.openchamber.subagent.size === 8,
+  !!realFacets && realFacets.kilocode.main.size === 13 && realFacets.kilocode.subagent.size === 11
+  && realFacets.zcode.main.size === 13 && realFacets.zcode.subagent.size === 11
+  && realFacets.openchamber.main.size === 13 && realFacets.openchamber.subagent.size === 11,
   JSON.stringify({
     kiloMain: realFacets ? realFacets.kilocode.main.size : -1,
     kiloSub: realFacets ? realFacets.kilocode.subagent.size : -1,

@@ -31,6 +31,119 @@ export const CLASSES = [
 ];
 
 // —— frontmatter 键集（结构化面：互斥与必需） ——
+// CodeBuddy 官方工具名单一事实源：craft agent v1.0.1
+// ~/.codebuddy/plugins/cache/codebuddy-builtin/codebuddy-craft/1.0.1/agents/craft.md:5-104
+// 25 个直出 + 75 个 Defer(...)；冻结字面量，构建/校验期不读用户家目录。
+const CODEBUDDY_DEFER_TOOLS = Object.freeze([
+  'ListModels', 'TeamCreate', 'TeamDelete', 'NotebookEdit', 'ImageGen', 'VideoGen',
+  'CronCreate', 'CronDelete', 'CronList', 'ComputerUse', 'ListMcpResources',
+  'ReadMcpResource', 'Workflow', 'RAGSearch', 'library_search', 'automation_update',
+  'CodeBuddySettings', 'PreviewUrl', 'OpenResultView', 'ConnectCloudService',
+  'InvokeIntegration', 'ReadTerminal', 'TerminalCreate', 'TerminalList', 'TerminalRead',
+  'TerminalWrite', 'TerminalFocus', 'TerminalClose', 'ListAgentTaskTerminals',
+  'ReadAgentTaskTerminal', 'OpenAgentTaskTerminal', 'ReadOutput', 'RevealInEditor',
+  'RunTask', 'Debug', 'PreviewMiniProgram', 'SitesDeploy', 'generate_wiki_docs',
+  'CodebaseSearch', 'LspTool', 'GetMemoryGuide', 'SearchMemory', 'ReadMemory',
+  'CreateMemory', 'UpdateMemory', 'DeleteMemory', 'ReadDreamMemory', 'UpdateDreamMemory',
+  'SearchSessions', 'ReadSession', 'SessionControl', 'ProposeSecurityAudit',
+  'BrowserNavigate', 'BrowserHistory', 'BrowserTabs', 'BrowserSnapshot',
+  'BrowserTakeScreenshot', 'BrowserGetBoundingBox', 'BrowserClick', 'BrowserMouseClickXY',
+  'BrowserType', 'BrowserFill', 'BrowserPaste', 'BrowserSelectOption', 'BrowserPressKey',
+  'BrowserScroll', 'BrowserDrag', 'BrowserCDP', 'BrowserConsole', 'BrowserNetwork',
+  'CloudStudioDeploySandbox', 'CloudStudioExecuteCommand', 'CloudStudioFetchLog',
+  'CloudStudioListDeployments', 'CloudStudioDeleteDeployment',
+]);
+export const CODEBUDDY_OFFICIAL_TOOLS = Object.freeze([
+  'Agent', 'Read', 'ViewImage', 'Write', 'Edit', 'Bash', 'PowerShell', 'Glob', 'Grep',
+  'TaskCreate', 'TaskGet', 'TaskUpdate', 'TaskList', 'WebFetch', 'WebSearch', 'TaskStop',
+  'TaskOutput', 'Skill', 'SkillManage', 'AskUserQuestion', 'StructuredOutput',
+  'ToolSearch', 'DeferExecuteTool', 'SendMessage', 'ReadLints',
+  ...CODEBUDDY_DEFER_TOOLS.map((name) => 'Defer(' + name + ')'),
+]);
+export const CODEBUDDY_REVIEWER_MCP_TOOL = 'mcp__plan-governor-subagent__*';
+export function isCodebuddyReviewerPath(outPath) {
+  return /^codebuddy\/agents\/(?:plan-reviewer-sp|pr-reviewer-sp)\.md$/.test(String(outPath || ''));
+}
+export function codebuddyToolAllowed(entry, agentMode, outPath) {
+  if (CODEBUDDY_OFFICIAL_TOOLS.includes(entry)) return true;
+  return agentMode === 'agentic' && isCodebuddyReviewerPath(outPath)
+    && entry === CODEBUDDY_REVIEWER_MCP_TOOL;
+}
+// YAML 行内注释：仅剥离引号外且前置空白的 #，避免误伤带引号标量中的 #
+function stripYamlInlineComment(text) {
+  const s = String(text || '');
+  let quote = '';
+  for (let i = 0; i < s.length; i += 1) {
+    const ch = s[i];
+    if (quote) {
+      if (ch === '\\') { i += 1; continue; }
+      if (ch === quote) quote = '';
+    } else if (ch === '"' || ch === "'") {
+      quote = ch;
+    } else if (ch === '#' && (i === 0 || /\s/.test(s[i - 1]))) {
+      return s.slice(0, i).trim();
+    }
+  }
+  return s.trim();
+}
+export function parseCodebuddyFrontmatter(fmText) {
+  const lines = String(fmText || '').split(/\r?\n/);
+  const tools = [];
+  const scalars = {};
+  let inTools = false;
+  let flow = null;
+  const appendFlow = (chunk) => {
+    for (const part of chunk.split(',')) {
+      const t = part.trim().replace(/^["']|["']$/g, '');
+      if (t !== '') tools.push(t);
+    }
+  };
+  for (const raw of lines) {
+    const line = raw.replace(/\r$/, '');
+    // 纯 YAML 注释行：保留当前解析状态（含 tools 块的 inTools），严禁落入键值/兜底分支清零列表状态。
+    if (/^\s*#/.test(line)) continue;
+    if (flow !== null) {
+      // 跨行 flow 序列累计至闭合方括号，与块列表等价解析，防双闸同盲
+      const stripped = stripYamlInlineComment(line);
+      const close = stripped.indexOf(']');
+      flow += stripped.slice(0, close < 0 ? undefined : close);
+      if (close >= 0) {
+        appendFlow(flow);
+        flow = null;
+        inTools = false;
+      }
+      continue;
+    }
+    const item = /^\s*-\s+(.+)$/.exec(line);
+    if (item) {
+      if (inTools) tools.push(stripYamlInlineComment(item[1]).replace(/^["']|["']$/g, ''));
+      continue;
+    }
+    const kv = /^([A-Za-z_][A-Za-z0-9_]*)\s*:\s*(.*)$/.exec(line);
+    if (kv) {
+      const key = kv[1];
+      const val = stripYamlInlineComment(kv[2]);
+      if (key === 'tools' && val.startsWith('[')) {
+        const close = val.indexOf(']');
+        if (close < 0) {
+          flow = val.slice(1);
+        } else {
+          appendFlow(val.slice(1, close));
+          inTools = false;
+        }
+        scalars[key] = val;
+      } else {
+        inTools = key === 'tools';
+        scalars[key] = val.replace(/^["']|["']$/g, '');
+      }
+    } else if (line.trim() !== '') {
+      inTools = false;
+    }
+  }
+  // 未闭合的 flow 序列按已累计项解析，避免非法 YAML 导致 tools 列表静默清空
+  if (flow !== null) appendFlow(flow);
+  return { tools, scalars };
+}
 export const AGENT_KEYS = {
   kilocode: {
     whitelist: ['mode', 'description', 'options', 'permission'],
@@ -38,7 +151,7 @@ export const AGENT_KEYS = {
   },
   codebuddy: {
     whitelist: ['name', 'description', 'model', 'tools', 'agentMode', 'enabled', 'enabledAutoRun', 'mcpServers'],
-    required: ['name', 'description', 'tools', 'mcpServers'],
+    required: ['name', 'description', 'tools'],
   },
   zcode: {
     whitelist: ['name', 'description', 'color', 'tools', 'permissionMode', 'injectAgentsMd'],
@@ -267,6 +380,20 @@ export const SIZE_BUDGET_CEILING = {
 // 旧 per-file 例外均为 runtimeProfile 入口，由 runtime 字节闸独立判定。
 // 保留空表导出作为 legacy 预算检查和选装漂移检查的默认参数。
 export const SIZE_BUDGET_EXEMPT = {};
+// runtimeProfile 预算（spec/governance-schema.json runtimeProfiles.*）的批准层 ceiling 与 refit 钉值：
+//   反制「schema 抬到任意值仍全绿」——抬 budget 须同步本表与 checks/selftest.mjs 的
+//   runtime-budget-refit-values / runtime-budget-within-approved-ceiling 两条断言（只改 schema 即红）。
+export const RUNTIME_BUDGET_CEILING = {
+  bootstrapMaxNonWhitespace: 3400,
+  productMaxBytes: 13000,
+  packMaxBytes: 42000,
+};
+export const RUNTIME_BUDGET_REFIT = {
+  execution: { bootstrapMaxNonWhitespace: 3400, productMaxBytes: 13000, packMaxBytes: 22000 },
+  'plan-writer': { bootstrapMaxNonWhitespace: 2250, productMaxBytes: 8000, packMaxBytes: 42000 },
+  'plan-reviewer': { bootstrapMaxNonWhitespace: 2250, productMaxBytes: 8000, packMaxBytes: 35000 },
+  'pr-reviewer': { bootstrapMaxNonWhitespace: 2250, productMaxBytes: 8000, packMaxBytes: 33200 },
+};
 
 const P = 'kilocode|codebuddy|zcode|openchamber';
 
@@ -698,8 +825,8 @@ export const CLAUSES = [
     id: 'landing-timing-skeleton-sentinel',
     // 派生条款（fromAnchor 单一事实源）：text 运行时取自锚库正文，双写漂移结构性消除；
     //   子串取「锚库正文 ∩ 渲染产物正文」交叉段（产物只装配 spec/blocks/**，见 fromAnchor 契约）。
-    text: fromAnchor('landing-timing-skeleton-sentinel', '首笔即落骨架+哨兵'),
-    // 分段落笔（增量落盘）时序义务：长文起草首笔即落骨架+哨兵，其后每节一次串替换。
+    text: fromAnchor('landing-timing-skeleton-sentinel', '首笔以 write_scoped_file(createOnly=true) 空 content 调用取工具注入骨架'),
+    // 分段落笔（增量落盘）时序义务：长文起草首笔经 createOnly 空 content 取工具注入骨架，其后每节一次串替换。
     // 义务文本锚定在 body-incremental-landing.md 的「时序义务」节；plan-writer 四端流水线
     // 步骤 2 与 zcode 落盘回报句、两份 plan-first 技能（主会话直写长计划场景）同须在场。
     expect: [
@@ -808,5 +935,5 @@ export const PAIRED = [
 // —— 平台私有调用标识：必含（非禁含） ——
 export const REQUIRED_IDENTIFIERS = [
   { id: 'kilocode-task-param', platform: 'kilocode', role: 'plan-writer', text: 'subagent_type' },
-  { id: 'codebuddy-task-param', platform: 'codebuddy', role: 'plan-writer', text: 'subagent_name' },
+  { id: 'codebuddy-task-param', platform: 'codebuddy', role: 'plan-writer', text: 'subagent_type' },
 ];

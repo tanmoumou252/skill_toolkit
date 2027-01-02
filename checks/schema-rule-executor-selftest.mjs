@@ -17,6 +17,14 @@ const mod = await import('./schema-rule-executor.mjs').catch(() => null);
     assert.equal(typeof mod.evaluateSchemaRules, 'function', 'evaluateSchemaRules must be exported');
   });
 
+  // D4 同构：frontmatter 开首 --- 无闭合 → unparsable 留痕（不与「无 frontmatter」混同）。
+  check('schema-rule-frontmatter-unparsable-flag', () => {
+    assert.equal(typeof mod.parseFrontmatter, 'function', 'parseFrontmatter must be exported');
+    assert.deepEqual(mod.parseFrontmatter('---\ntools:\n  - use_skill\n'), { present: false, tools: [], unparsable: true });
+    assert.deepEqual(mod.parseFrontmatter('no frontmatter\n'), { present: false, tools: [], unparsable: false });
+    assert.deepEqual(mod.parseFrontmatter('---\ntools:\n  - use_skill\n---\n'), { present: true, tools: ['use_skill'], unparsable: false });
+  });
+
   check('schema-rule-use-skill-not-implicit-exemption', () => {
     const violations = mod.evaluateSchemaRules([{ path: 'a.md', text: '---\ntools:\n  - use_skill\n---\n' }], {
       schema: { ruleExecutor: { rules: [{ id: 'fixed', kind: 'required_text', scope: '.*', value: 'FIXED_MARKER', msg: 'marker missing' }] } }
@@ -311,6 +319,7 @@ if (mod && typeof mod.evaluateSchemaRules === 'function') {
       'zcode/agents/plan-reviewer-subagent-sp.md',
       'zcode/agents/pr-reviewer-subagent-sp.md',
       'openchamber/AGENTS.md',
+      'openchamber/agents/build.md',
       'openchamber/agents/plan-writer-sp.md',
       'openchamber/agents/plan-reviewer-subagent-sp.md',
       'openchamber/agents/pr-reviewer-subagent-sp.md',
@@ -364,6 +373,31 @@ if (mod && typeof mod.evaluateSchemaRules === 'function') {
       }
     );
     assert.deepEqual(violations, [], 'required rule with scope hits must pass');
+  });
+
+  // 作用域先于不可解析检查：scope=^skills/ 的规则不得因 docs/ 下不可解析正文误报；
+  //   同一不可解析正文落入作用域内仍须 body-unparsable 拒收。
+  check('schema-rule-unparsable-out-of-scope-skipped', () => {
+    const BT = String.fromCharCode(96);
+    const unparsable = BT + 'open\nplain text\n';
+    const violations = mod.evaluateSchemaRules(
+      [{ path: 'docs/example.md', text: unparsable }],
+      {
+        schema: { ruleExecutor: { rules: [{ id: 'skill-only', kind: 'required_text', scope: '^skills/.*$', value: 'V', msg: 'missing' }] } },
+      }
+    );
+    assert.deepEqual(violations, [], 'out-of-scope unparsable file must not be flagged: ' + JSON.stringify(violations));
+  });
+  check('schema-rule-unparsable-in-scope-rejected', () => {
+    const BT = String.fromCharCode(96);
+    const unparsable = BT + 'open\nplain text\n';
+    const violations = mod.evaluateSchemaRules(
+      [{ path: 'skills/x/SKILL.md', text: unparsable }],
+      {
+        schema: { ruleExecutor: { rules: [{ id: 'skill-only', kind: 'required_text', scope: '^skills/.*$', value: 'V', msg: 'missing' }] } },
+      }
+    );
+    assert.ok(violations.some((v) => v.id === 'schema-rule-skill-only' && /body-unparsable/.test(v.msg)), 'in-scope unparsable body must be rejected: ' + JSON.stringify(violations));
   });
 
 if (fail > 0) process.exit(1);
