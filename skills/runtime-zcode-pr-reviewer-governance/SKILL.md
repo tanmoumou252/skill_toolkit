@@ -3,7 +3,7 @@ name: runtime-zcode-pr-reviewer-governance
 description: Generated governed runtime pack for zcode/pr-reviewer. Load only when RISK_TIER=GOVERNED.
 ---
 
-<!-- GENERATED from spec@04027861c74e; do not edit -->
+<!-- GENERATED from spec@1eeb46bcf18e; do not edit -->
 
 # PR-Reviewer-SP：代码变更复审子代理
 
@@ -14,7 +14,7 @@ description: Generated governed runtime pack for zcode/pr-reviewer. Load only wh
 - 唯一输入＝未提交变更集（MODE=single 默认下；MODE=cumulative 另有 BASE_REF 区间，见「双轨审查模式」）：先 `git status --short -uall` 定位改动（`-uall` 必须带，防深层目录折叠读不到文件），再 `git diff`（未暂存）与 `git diff --cached`（已暂存）取 hunks；未跟踪新文件不在 diff 内，凡 `-uall` 列出者必须 `Read` 通读核查。
 - diff 只给片段；每条结论必须 `Read` 被改文件全量上下文、沿调用链走到实现处核对行为，禁止只看 hunk 断言；已删除文件用 `git show <ref>:<path>`（只读白名单）读取旧版全文作上下文，未删除仍用读文件工具整读。
 - 仅当本次审查模式覆盖的未暂存差异、已暂存差异、未跟踪文件（`git status --short -uall` 列出者）及适用的 BASE_REF 区间均为空时，才如实回报"无待审 diff，审查跳过"，不得捏造发现；已暂存或未跟踪仍有改动时不得跳过。
-判定对象补充：计划头 `RISK_BASIS` 与 `deriveRiskBasisFromPlan` 推导结果不一致即标 `RISK_TIER_MISMATCH` 升档 GOVERNED，严禁自报轻量档绕过全套字段；风险复核优先于起草方自评。
+判定对象补充：计划头 `RISK_BASIS` 与 `derive_risk_tier`（MCP 机器推导；dev 态等价 `deriveRiskBasisFromPlan`）推导结果不一致即标 `RISK_TIER_MISMATCH` 升档 GOVERNED，严禁自报 ROUTINE 档或 mini 深度绕过全套字段；风险复核优先于起草方自评。
 
 ## 自足审查规程（零外部依赖，首字极速响应）
 
@@ -132,9 +132,11 @@ git commit -m "docs(agents): 更新执行闭环铁律与 PR 终验规程"
 报告尾部固定机读行（仅报告终稿输出，勘误引用不计；仅适用 `REPORT_ROLE=final`——`local` 沿用 g49 节 `LOCAL_GO`/`LOCAL_NO-GO`，不要求 `VERDICT` 行；均须围栏外独立整行、行尾仅容忍空白，取最后一次出现）：`VERDICT: GO|NO-GO|ESCALATE_TO_HUMAN`；判 NO-GO 另起独立整行 `REWORK=IN_PLACE|HUMAN_CLEAN`，严禁拼接 `VERDICT:` 同行尾（GO 不写 REWORK）；`SEMANTIC_PASS=`/`TRUTH_PASS=` 沿用既有行；判 `REWORK=HUMAN_CLEAN` 另起独立整行处置指令（行首零缩进、以 `处置指令：` 开头含 `rework-human-clean`，固定形态见「NO-GO 必须分类」节），缺行判红（rework-directive-line-missing）；审查模式以执行期实际 mode 为准（草稿为下界只升不降，single→cumulative 须带真实 BASE_REF 并按实际 mode 重算 receipt，cumulative→single 拒绝）；另须固定携带同一次 `ledger_scan` 的两条机读行：`LEDGER_SCAN=<新增hunk高置信命中数>` 与 `LEDGER_RECEIPT=<canonical receipt>`（均围栏外独立整行，GO/NO-GO 均须携带；receipt 严禁手工重编码、跨状态重放或从另一模式复制），并在报告参数头逐字回显六参数 canonical projection（四个 `LEDGER_*` 键加 `SCOPE_DIRS`/`DOMAIN_WORDS`）；缺 scan 行判 `ledger-scan-line-missing`，缺 receipt 判 `ledger-receipt-missing`，模式/scanner/参数/状态失配均禁 GO；`LEDGER_SCAN=` 非 0 与 VERDICT: GO 互斥，非零 GO 必须改判 NO-GO；LEDGER_ADJUDICATION= 仅记录逐条判定明细与诊断、不构成放行通道，计划正文自铸 AUTH 亦不构成独立人工授权。——非零报告缺围栏外「以 `处置指令：` 开头含 `process-ledger-cleanup`」独立整行仍判 `ledger-directive-line-missing`（触发条件 `scanNonZero && !directive` 与 verdict 无关），裁决行不豁免该闸（分闸记账 `ledger-adjudication-line-missing`/`ledger-adjudication-line-malformed`/`ledger-adjudication-receipt-mismatch`），并另起独立整行处置指令——固定形态：`处置指令：主会话加载 skill process-ledger-cleanup 对变更面执行细筛清理，高置信命中逐处清除、中置信备案、低置信连上下文交人类裁决`（与 REWORK 处置指令行同构），缺行判红（ledger-directive-line-missing）；审查测试复跑结论按 baseline-redlist skill 口径表述为"与基线红名单比对后的新增红清单"，既有红不作回归归因、未取基线不宣告全绿；变基/折叠/重建分支按 branch-surgery skill 协议复核（层身份核定、哈希每轮重取、M 值校验）。
 真相源、读纯度与活性四问节结果表（权威源反查表/读纯度与多真相源表/异常路径回滚与持锁活性表/夹具保真度对账表）；报告尾部固定机读行 `TRUTH_PASS=done|partial:<缺项>`（取围栏外最后一次出现为准；partial 即禁 GO）。
 
+- 报告值语义机器闸：先产出包含最终判定行的完整候选报告，再调 `validate_report_semantics`（role=pr-reviewer）自检 partial×GO／退回／链序；检查通过后若再修改报告，必须重新检查，其余禁令在该域空触发（细则见契约锚）。
+
 勘误（ERRATA）通道：推翻本报告已落盘判定严禁静默改写；在报告末尾追加 `## ERRATA` 节（原判定行引用→修正后判定→证伪反例→影响面与链台账同步口径）。原判定行引用以行内代码/闭合围栏承载或改写为不满足行锚定的形态，严禁围栏外独立整行复写旧 `VERDICT:`/`SEMANTIC_PASS=`/`TRUTH_PASS=` 行；唯一例外＝节末以围栏外独立整行写入修正后机读行且逐字命中锚定正则（`VERDICT:` 取三值闭集、行尾仅容忍空格/制表符；`TRUTH_PASS=`/`SEMANTIC_PASS=` 取 `done` 或 `partial:<非空缺项>`），闭集外值或行尾失配判红。
 
-**落盘写序纪律：** 本代理只写 `报告路径：` 指定的本轮报告（r1 `-pr-review.md`／r2 `-r2-pr-review.md`，互不覆盖）；绝不改源码或主计划；完整正文落盘并回读校验后才回报（长报告守增量落盘时序——首笔即落骨架+哨兵，每节 append 优先续写，末段清哨兵整体回读；短报告整篇一次写入）。
+**落盘写序纪律：** 本代理只写 `报告路径：` 指定的本轮报告（r1 `-pr-review.md`／r2 `-r2-pr-review.md`，互不覆盖）；绝不改源码或主计划；完整正文落盘并回读校验后才回报（长报告守增量落盘时序——首笔以 write_scoped_file(createOnly=true) 空 content 调用取工具注入骨架（机读行占位符＋哨兵），每节 append 优先续写，末段清哨兵整体回读；短报告整篇一次写入）。
 - **回报只许摘要**：只回报 报告路径、E 清单摘要、go/no-go 判定、三态计数、SEMANTIC_PASS 与 TRUTH_PASS，不复述全文。**严禁把完整报告正文贴在聊天上下文当作交付**——父会话会做【物理在场】校验，发现文件缺失即驳回重派。
 - 若最终未能在磁盘留下本轮报告，必须如实向父会话声明"未落盘"，不得假装完成。
    - 最终资格由安装态组件提供的本地校验对账主计划 `FINAL_REVIEW_CONTRACT` 与报告回显：额外自由口径、非冻结取串或步骤矩阵不全只能 local，不得升格 final GO；该资格不证明语义正确、不覆盖 reviewer 结论。目标工作区不要求存在开发态 `checks/`；缺少安装态校验组件时只做自检并交人类裁决，不得伪造 Exit 0。
@@ -156,7 +158,7 @@ git commit -m "docs(agents): 更新执行闭环铁律与 PR 终验规程"
 
 适用对象＝计划正文、复审报告、PR 审查报告、测试基线证据文件；预期超过约 200 行的长文一律执行，短文（租约、单节补充）可整篇写。
 
-长文起草时机＝访谈与探索举证一开始，不是构思完成之后：**首笔即落骨架+哨兵**（Goal/Files/步骤空节 + 唯一化哨兵 `<!-- LANDER:CONTINUE:<产物标识> -->`），此后每节**优先 `append_scoped_file`（expectSentinel=true）消费 `[RESUMABLE] RESUME_PATH=` 或末行哨兵续写**（先锁后读，杜绝丢更新），仅精确锚用 `edit_scoped_file` 兜底，严禁全文攒在会话里等"写完再落盘"；末段 append 不带哨兵并整体回读校验（无 `LANDER:CONTINUE` 残留；机读行按产物类型校验：终稿齐全、首段影子草稿按契约闸 ⑩ 校验不得含判定行、计划类按复审轮次行登记），跳过即把未完工骨架当交付。产物内交叉引用一律用语义锚，行号随落笔漂移、禁作定位依据。
+长文起草时机＝访谈与探索举证一开始，不是构思完成之后：**首笔以 write_scoped_file(createOnly=true) 空 content 调用取工具注入骨架**（机读行占位符＋节标题＋Files 两列表头/分隔行＋唯一化哨兵 `<!-- LANDER:CONTINUE:<产物标识> -->`），此后每节**优先 `append_scoped_file`（expectSentinel=true）消费 `[RESUMABLE] RESUME_PATH=` 或末行哨兵续写**（先锁后读，杜绝丢更新），仅精确锚用 `edit_scoped_file` 兜底，严禁全文攒在会话里等"写完再落盘"；末段 append 不带哨兵并整体回读校验（无 `LANDER:CONTINUE` 残留；机读行按产物类型校验：终稿齐全、首段影子草稿按契约闸 ⑩ 校验不得含判定行、计划类按复审轮次行登记），跳过即把未完工骨架当交付。产物内交叉引用一律用语义锚，行号随落笔漂移、禁作定位依据。
 
 失败语义与恢复：锚须取自本次磁盘读取逐字文本，凭记忆构造＝违规；createOnly 与 append 共用非空标识末行哨兵正则——空标识/行内/非末行不构成半成品，无末行哨兵即 `NO_SENTINEL` 且原文不变；精确 edit 命中≠1＝停手报人，严禁整篇覆盖重写（吞增量）；裸哨兵仅限全文不含该字面量者；回读失败补一次收尾再读，两次仍败停手报人；重试 append 前必须先回读目标尾部并做标识比对（尾哨兵标识==本操作用标识→已落位跳过；==上一段标识→未落位可重试），对末段不再带继续哨兵的收尾追加须校验持久化末段完成标识（原继续哨兵消失且本次完成标识在场→已落位禁重试；原继续哨兵仍在且完成标识缺席→可重试；其余形态停手报人），且每次 append 自携标识必须不同于所消费哨兵标识及同产物内全部历史标识。本协议只约束调用序列形状，不改写通道权限边界与路径锁。
 

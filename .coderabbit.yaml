@@ -56,6 +56,7 @@ reviews:
     - "!**/dist/**"
     - "!**/build/**"
     - "!**/out/**"
+    - "!**/*.png"
     - "!**/*.lock"
     - "!**/package-lock.json"
     - "!**/yarn.lock"

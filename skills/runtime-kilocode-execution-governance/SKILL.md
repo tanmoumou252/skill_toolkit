@@ -3,7 +3,7 @@ name: runtime-kilocode-execution-governance
 description: Generated governed runtime pack for kilocode/execution. Load only when RISK_TIER=GOVERNED.
 ---
 
-<!-- GENERATED from spec@04027861c74e; do not edit -->
+<!-- GENERATED from spec@1eeb46bcf18e; do not edit -->
 
 ## 终端命令执行硬性规范
 
@@ -43,7 +43,7 @@ These four laws bind every agent in Act mode unconditionally; they stack on the 
 4. **Git Write Confirmation Law**:
    - **Git 写二次确认执行门（EXECUTING 阶段、已获执行授权的主执行 Agent 专用）**: `git add`/`commit`/`push`/`reset`(含 `--hard`)/`checkout`/`restore`/`stash`/`switch`/`clean`/`rm`/写形态 `git branch` 全部写命令统一适用。Execute a git write via host terminal only when **all four** hold: ① EXECUTING stage, or the post-execution AWAITING_GIT_AUTH stage, with the corresponding independent authorization in effect (commit-type operations require a separate Git integration authorization); ② user proactively names the **specific complete** command (real literals, zero placeholders; once the Agent has printed the full command verbatim, the user pointing to that printed command by reference counts as proactive naming, while a bare reference without the print on record does not constitute naming; where multiple prints exist, the reference resolves uniquely to the most recent verbatim-printed command, and an unresolvable reference falls back to the ambiguous-input path); ③ Agent first read-only checks target and prints the full command verbatim, marking impact & irreversibility for destructive/remote ones; ④ user gives a second explicit confirmation in a **separate follow-up reply** after the print (`确认执行` valid; `就这条` valid only in that separate follow-up reply; the ②-nomination reply must not double as ④; vague wording is not). Printed ≠ executed. Before executing destructive/remote/worktree-overwriting commands (`restore`/`checkout`, which silently overwrite uncommitted worktree content) the Agent re-verifies targets read-only; drift from the printed state stops execution and requires re-confirmation. Not triggered in plan/approval phases nor to satisfy reviewer reports; controlled `exec_guarded_command` still denies git writes always.
    - Allowed read-only probes (no confirmation): `git status --short -uall`, `git diff`, `git diff --cached`, `git diff origin/main [-- src]` (real literals), `git show`, `git rev-parse`, `git merge-base`, `git log`, `git grep`;
-   - `.kilo/` is agent working memory, untracked; Git integration needs separate authorization plus the four-condition gate — on a verbal request alone the Agent prints commands first;
+   - `.kilo/` is never tracked by git; Git integration needs separate authorization plus the four-condition gate — on a verbal request alone the Agent prints commands first;
    - Precedence: these four laws outrank any skill clause (incl. commit-style skills, which default to message generation only) and any older wording; the Git write gate's execution subject is the EXECUTING-authorized main Agent via host terminal, never a reviewer; controlled channels always deny.
 
 ## 补充规程（Execution Hygiene Supplements）

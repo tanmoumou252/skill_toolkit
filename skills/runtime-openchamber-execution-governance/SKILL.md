@@ -3,7 +3,7 @@ name: runtime-openchamber-execution-governance
 description: Generated governed runtime pack for openchamber/execution. Load only when RISK_TIER=GOVERNED.
 ---
 
-<!-- GENERATED from spec@04027861c74e; do not edit -->
+<!-- GENERATED from spec@1eeb46bcf18e; do not edit -->
 
 ## 终端命令执行硬性规范
 
@@ -14,11 +14,12 @@ Commands are audited one at a time; a compound command hides which segment trigg
 
 ## 计划文件写作权纪律
 
-1. **计划文件写作权属于主代理**：主会话/主代理直接撰写并物理落盘 `.kilo/plans/`，不得把计划起草外包给子代理。
-2. **主代理用受控写工具落盘**：经 `plan-governor-main_write_scoped_file`/`edit_scoped_file`/`append_scoped_file` 写入 `.kilo/plans/`（main 实例写面＝根级计划与 `test-evidence/`），写完回读校验。
-3. **探索先派子代理**：代码库探索、跨文件检索、调用链追踪、大范围 `read`/`grep`/`glob` 与独立调研必须派发 `explore` 子代理，主代理只接收结论与 `路径:行号` 证据并做定点核验。
-4. **写完计划即复审回灌闭环**：初稿落盘并通过【物理在场】校验后，派 `plan-reviewer-subagent-sp` 独立复审（`subagent` 参数 `agent`，类型名逐字精确——`plan-reviewer-subagent-sp`、`pr-reviewer-subagent-sp`），主代理依据 E 清单回灌主计划并回读；闭环后只携带终稿计划文件路径 + 一句话目标 + 分批摘要 + 三闸门声明与交接要点呈报审批。
-5. **快通道判定先行**：产物本身即 `.kilo/plans/` 流程文档时由主代理直接落盘并以【物理在场】校验闭环，禁止询问用户；产物落点在代码/配置区或工作区外才走“计划先行 + 终稿呈报审批”。
+1. **计划文件写作权属于 plan-writer-sp 子代理**：主会话任何场景不得内联撰写计划正文，计划起草经 `subagent` 工具派发 `plan-writer-sp` 完成。
+2. **必须加载 `plan-file-first` 技能**：主会话任何会改变工作区状态的实现任务开始前先按名加载 `plan-file-first`（三闸门分离、执行授权隔离）；宿主默认执行模式（原生计划模式被禁用）不豁免计划先行，不得因处于执行模式而直接动手或跳过计划落盘与授权闸门。
+3. **派发后用受控写工具核验落盘**：plan-writer-sp 经 `plan-governor-main_write_scoped_file`/`edit_scoped_file`/`append_scoped_file` 写入 `.kilo/plans/`（main 实例写面＝根级计划与 `test-evidence/`），主会话回读校验【物理在场】。
+4. **探索先派子代理**：代码库探索、跨文件检索、调用链追踪、大范围 `read`/`grep`/`glob` 与独立调研必须派发 `explore` 子代理，主会话只接收结论与 `路径:行号` 证据并做定点核验。
+5. **写完计划即复审回灌闭环（主会话唯一派发）**：初稿落盘并通过【物理在场】校验后，由主会话（`build`）派 `plan-reviewer-subagent-sp` 独立复审（`subagent` 参数 `agent`，类型名逐字精确——`plan-writer-sp`、`plan-reviewer-subagent-sp`、`pr-reviewer-subagent-sp`），`plan-writer-sp` 只依据 E 清单回灌主计划并回读、不得再派发；闭环后主会话只携带终稿计划路径 + 目标 + 分批摘要 + 三闸门声明呈报审批。主会话不得读取 `~/.config/opencode/agents/` 下三份 `-sp` 子代理人格文件（自身 `build.md` 仅限自检安装态精确读取）。
+6. **快通道判定先行**：产物本身即 `.kilo/plans/` 流程文档时直接派发落盘并以【物理在场】校验闭环，禁止询问用户；产物落点在代码/配置区或工作区外才走“计划先行 + 终稿呈报审批”。
 
 ## EXECUTING 阶段执行与闭环四条准则
 
@@ -36,7 +37,7 @@ These four laws bind the parent session and every executing agent in the EXECUTI
 3. **Delivery Gate & Dual-Track**:
    - Once business changes turn green and pass static checks, reporting completion verbally is forbidden;
    - Structure symmetry: every platform declares an **orchestrator lease carrier**（the agent file or AGENTS.md that owns dispatch leasing）and a **platform-dialect direct-dispatch header** slot; the carrier is derived from orchestration topology, and platform differences are declared explicitly rather than erased. Orchestration capability (e.g. `plan_exit`) is declared per platform and never faked.
-   - **Track A**: call `subagent` (parameter `agent` = `pr-reviewer-subagent-sp`) dispatching `pr-reviewer-subagent-sp` this turn for final verification; copy main-plan step N's fixed dispatch string verbatim; type names exact, no near-match: `plan-reviewer-subagent-sp` (plan review), `pr-reviewer-subagent-sp` (PR final check)（orchestrator lease carrier=plan-writer-sp.md）；
+   - **Track A**: call `subagent` (parameter `agent` = `pr-reviewer-subagent-sp`) dispatching `pr-reviewer-subagent-sp` this turn for final verification; copy main-plan step N's fixed dispatch string verbatim; type names exact, no near-match: `plan-reviewer-subagent-sp` (plan review), `pr-reviewer-subagent-sp` (PR final check)（orchestrator lease carrier=plan-writer-sp.md；dispatched as subagent）；
    - **派发去重租约**（review 子代理派发前置闸，父会话不豁免）：**全局 guard 与目标租约取得受同一 guard 锁保护**（所有 target 共享短 guard，回执前释放）；取得调 `plan-governor-main_lease_acquire`（服务端原子完成目标 CAS + 首行四字段 + 写后立即回读核验，**严禁复用固定字面量**；其他目标租约只作 `peer_leases` advisory 回显、不阻断派发，返回 `HELD_BY_OTHER`/`CORRUPT_LEASE` 即按同目标硬闸处理并换目标文件，不再有同目标自动接管。租约为占用登记而非路障：未释放租约不阻塞任何新租约派发、只表明该文件不得再派给新对话，租约无需人工清理，目标路径不可换时直接另派新子代理携新租约用新文件；旧回执中的兼容值不再由新 acquire 产生）；释放调 `plan-governor-main_lease_release`（在同一 guard 内整行 CAS，返回值语义见工具描述）；同目标 `LEASE:` 存在即占用，调用方换新目标文件；其他目标租约列作 advisory、损坏行不自行改写；同链第二轮返工派发（序数 ≤2、目标报告路径未被占用）不因本链第一轮产物在 30 分钟内同 HEAD 同题材而暂停，同目标 LEASE 占用、同轮重复派发、他链产物与轮次上限阻断保留。**首轮两段式交接豁免**：本链首轮第一段→第二段派发，第二段目标未被占用且第一段草稿/回执已核验时，不因第一段 `-shadow-draft.md` 产物或同链租约在 30 分钟内同 HEAD 同主题而暂停（租约由对账会话逐字段续持）；他链产物、同轮重复派发、总轮次上限阻断仍保留。写后立即回读核验首行由工具内置；`Select-String -Path <租约> -Pattern "^LEASE:" -List` 与 `subagent` 派发 `plan-reviewer-subagent-sp` / `pr-reviewer-subagent-sp` 仅在人工查看租约占用状态时使用（占用登记仅供参考，不构成待清理项）；
    - **Track B** (degraded, no dispatch channel): run read-only `git status --short -uall` + `git diff` + `git diff --cached`, read each untracked file's content for review, and re-run self-checks in the controlled terminal yourself; output a structured report, hand to the human; in cumulative mode (when a frozen base is declared), also collect the committed diff `git diff BASE_REF FROZEN_HEAD` (endpoint = the frozen review commit, never re-read live HEAD) as an independent view into the evidence scope;
    - 最终资格由安装态组件提供的本地校验对账主计划 `FINAL_REVIEW_CONTRACT` 与报告回显：额外自由口径、非冻结取串或步骤矩阵不全只能 local，不得升格 final GO；该资格不证明语义正确、不覆盖 reviewer 结论。目标工作区不要求存在开发态 `checks/`；缺少安装态校验组件时只做自检并交人类裁决，不得伪造 Exit 0。
@@ -46,7 +47,7 @@ These four laws bind the parent session and every executing agent in the EXECUTI
 4. **Git Write Confirmation Law**:
    - **Git 写二次确认执行门（EXECUTING 阶段、已获执行授权的主执行 Agent 专用）**: `git add`/`commit`/`push`/`reset`(含 `--hard`)/`checkout`/`restore`/`stash`/`switch`/`clean`/`rm`/写形态 `git branch` 全部写命令统一适用。Execute a git write via host terminal only when **all four** hold: ① EXECUTING stage, or the post-execution AWAITING_GIT_AUTH stage, with the corresponding independent authorization in effect (commit-type operations require a separate Git integration authorization); ② user proactively names the **specific complete** command (real literals, zero placeholders; once the Agent has printed the full command verbatim, the user pointing to that printed command by reference counts as proactive naming, while a bare reference without the print on record does not constitute naming; where multiple prints exist, the reference resolves uniquely to the most recent verbatim-printed command, and an unresolvable reference falls back to the ambiguous-input path); ③ Agent first read-only checks target and prints the full command verbatim, marking impact & irreversibility for destructive/remote ones; ④ user gives a second explicit confirmation in a **separate follow-up reply** after the print (`确认执行` valid; `就这条` valid only in that separate follow-up reply; the ②-nomination reply must not double as ④; vague wording is not). Printed ≠ executed. Before executing destructive/remote/worktree-overwriting commands (`restore`/`checkout`, which silently overwrite uncommitted worktree content) the Agent re-verifies targets read-only; drift from the printed state stops execution and requires re-confirmation. Not triggered in plan/approval phases nor to satisfy reviewer reports; controlled `exec_guarded_command` still denies git writes always.
    - Allowed read-only probes (no confirmation): `git status --short -uall`, `git diff`, `git diff --cached`, `git diff origin/main [-- src]` (real literals), `git show`, `git rev-parse`, `git merge-base`, `git log`, `git grep`;
-   - `.kilo/` is agent working memory, untracked; Git integration needs separate authorization plus the four-condition gate — on a verbal request alone the Agent prints commands first;产物落盘一律走受控写工具，不涉 Git；
+   - `.kilo/` is never tracked by git; Git integration needs separate authorization plus the four-condition gate — on a verbal request alone the Agent prints commands first;产物落盘一律走受控写工具，不涉 Git；
    - Precedence: these four laws outrank any skill clause (incl. commit-style skills, which default to message generation only) and any older wording; the Git write gate's execution subject is the EXECUTING-authorized main Agent via host terminal, never a reviewer; controlled channels always deny.
 
 ## 补充规程（Execution Hygiene Supplements）

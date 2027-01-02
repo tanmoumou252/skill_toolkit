@@ -6,11 +6,15 @@
     },
     {
       "path": "mcp/plan-governor.js",
-      "sha256": "56df983f59881685350cd1d776cecf90eca887a277aadbfc0ccfe7e2fb952fcb"
+      "sha256": "d8d4aaf2a9df31c6562bb407b069651201c48c186e3c9feabf706e9c96e1302b"
+    },
+    {
+      "path": "mcp/plan-governor-ast.cjs",
+      "sha256": "9c87b8ae7acc2113f1a37b0991df7e243e26ffad188e28870f082f3ad33e497c"
     },
     {
       "path": "mcp/ledger-scan-core.cjs",
-      "sha256": "8efafe4306a260dfba81aececc61a7699f71000f7fb8126ddb7dd6ee832eb787"
+      "sha256": "c15ea7fb1b7fb3c8cc604fe277bec4c1d539e4830977065a74567f4c09083075"
     },
     {
       "path": "mcp/webui.js",
@@ -22,7 +26,7 @@
     },
     {
       "path": "mcp/webui-client.html",
-      "sha256": "0352b8af6ccbdb3320d344c2f34571806807077dfcb4d477163e6b4f1413df66"
+      "sha256": "ab7858237004f53af548c7de74fd1ae864d15e2f01a6fb63b0a874ad71a63e26"
     },
     {
       "path": "mcp/package.json",
@@ -30,7 +34,7 @@
     },
     {
       "path": "skills/README.md",
-      "sha256": "d1c8377fdd63a0772a5b733481509b3999fe5521432590d4e93c8de9693c38eb"
+      "sha256": "6588d49b3723763ad58f0dc792c069af0c901b66677d90f49588291d55834b72"
     },
     {
       "path": "skills/git-commit-msg/references/with_gitmoji.md",
@@ -46,11 +50,11 @@
     },
     {
       "path": "skills/plan-file-first/SKILL.md",
-      "sha256": "cd144d43c19d9f3414b45449cd8ead4abe41fe1ca40abfcb210e68ad860dd119"
+      "sha256": "838a12a6c36387ff7966379b64281b7d38b5d48a9128e6930409e3b727ffb38f"
     },
     {
       "path": "skills/process-ledger-cleanup/SKILL.md",
-      "sha256": "167b00ee7f6245f5a045b45748d6ac5d56039e9dc7f441b4b2a640496f4ff4ca"
+      "sha256": "1950a81626da5cbcb84403b990bf29f0fb66167eedbf9adff23fdef6083bd3b4"
     },
     {
       "path": "skills/pwsh-gnu-bridge/references/encoding-exit-codes.md",
@@ -74,11 +78,11 @@
     },
     {
       "path": "skills/review-triage-archaeology/SKILL.md",
-      "sha256": "a4c22942ccd28a8d4ad1375a29afe27bf90fed3fcb6dc1d51c8f0ee54fa4556b"
+      "sha256": "8ecad47faf2f8700e4cb5002f7b8d13678000c690996d6c38a2c8f363f730a74"
     },
     {
       "path": "skills/zcode-plan-first/SKILL.md",
-      "sha256": "7a12a133269093f37d29d13767248ec2fd58ed8e31b1a170afcc9ec4a1793d84"
+      "sha256": "0f86f1c737dda919a96cc2841eb6b2570b7a9184a30ac5aceb191bf4c93476c8"
     },
     {
       "path": "skills/branch-surgery/SKILL.md",
@@ -86,7 +90,7 @@
     },
     {
       "path": "skills/rework-human-clean/SKILL.md",
-      "sha256": "76bd3b33d5ed8d6eff5381338ac63ff2e8fc174f8a7036af58f3823deb60971a"
+      "sha256": "b3a3ad55663fef6db56c7f8eb8f341079025fb4204c01c5accfffaf264cbddb6"
     },
     {
       "path": "skills/baseline-redlist/SKILL.md",
@@ -94,87 +98,91 @@
     },
     {
       "path": "skills/command-delivery/SKILL.md",
-      "sha256": "8db36b7e0024ab79ff3ebc6697b600322ceb744a243bf49d786bf88009d7baeb"
+      "sha256": "1506021776813df8fc40d3aa796cea946b343ccb767a615e92c657f894a41d60"
+    },
+    {
+      "path": "skills/coderabbit-cli/SKILL.md",
+      "sha256": "e1b5960532a10a543c54865580c13472eba4125cb66ad371cf9a38e67ec58cf8"
     },
     {
       "path": "skills/runtime-kilocode-execution-governance/SKILL.md",
-      "sha256": "79ff450a59d15257a7dec9f0ad3f340d5cec45b1c51e55c6ce1f91cbd659c8c4"
+      "sha256": "7adb4712825cb8a75d15d8015f2f5a5273b7dafb8726bdbaaa39856bfa8faa56"
     },
     {
       "path": "skills/runtime-kilocode-plan-writer-governance/SKILL.md",
-      "sha256": "d8f408b38eba1994671adc99511e5da168d6f261147f1e59b8b0f4d6e9b8185e"
+      "sha256": "6aef5c2219fc5b3d833a10ce907747a433a32793eb286cb7228484404958a6e4"
     },
     {
       "path": "skills/runtime-kilocode-plan-reviewer-governance/SKILL.md",
-      "sha256": "6298726a14afeceb7a346c47ce0534b6bb2328096d084d44094307f69d3a13f0"
+      "sha256": "89a08e86f01fa493628bff139b1847b0f2b9ec44f10ffad5a109ad6c29c981fa"
     },
     {
       "path": "skills/runtime-kilocode-pr-reviewer-governance/SKILL.md",
-      "sha256": "8a3567f2f1c2d6e41505122d74bf8d5a17c1d1a4d6477c552ab45d198d5626f8"
+      "sha256": "3683fce2dc6c3c0bf2dceac91bf14553a80d4e5497cbffc12b1461becc663311"
     },
     {
       "path": "skills/runtime-codebuddy-execution-governance/SKILL.md",
-      "sha256": "f76a8b4ec21e6ed425ee0f4fb8299152d733fd6e4ed3414109af4911d8993793"
+      "sha256": "8d8c80fcc71d25b511fd282902ce926ba42c2e31139eab10f043820f0c1601ea"
     },
     {
       "path": "skills/runtime-codebuddy-plan-writer-governance/SKILL.md",
-      "sha256": "b8c5ac965837704f02d049a7bf08fb81c0da60aa545cf9f364ed62e053ff44d4"
+      "sha256": "c187842280a5e719b2d0f6805d3bd72b3ff1004a9f7cd90d94669c9ee581b843"
     },
     {
       "path": "skills/runtime-codebuddy-plan-reviewer-governance/SKILL.md",
-      "sha256": "fcd5f598dab1aee6d9ad28b87a77a8c8221b20c6ca95cab0a1209850b44b89eb"
+      "sha256": "2b65537b99518f414872a2aac37bd4eb3cd0c1ddffda793f93895ac120d5053d"
     },
     {
       "path": "skills/runtime-codebuddy-pr-reviewer-governance/SKILL.md",
-      "sha256": "385ecf9e80aa8449131d452cab4c55ffc4e93b9e2a64d4204ec0afc30e28144c"
+      "sha256": "763c1bbe1efbe4d6bbf3a36bb7a22c101f914fcb4cd334fa3b7b58b6475dc3cc"
     },
     {
       "path": "skills/runtime-zcode-execution-governance/SKILL.md",
-      "sha256": "3da3e5c22ca5948471886b16a9d09afb496acc7a015764e0fda9e0e1da7631fe"
+      "sha256": "132c4e71f6e77d9de351f5376d5e3c6d381b9a081637472b357889b447e9b629"
     },
     {
       "path": "skills/runtime-zcode-plan-writer-governance/SKILL.md",
-      "sha256": "793fcfd822795ca7c6b3ee5db56c1b6e1bd12fe43dfde9c21a2712014eadc78e"
+      "sha256": "9c696d36670a1ffe9eddb86d4d464e00bff05beeff0b0bbdcf77b2e2903343c3"
     },
     {
       "path": "skills/runtime-zcode-plan-reviewer-governance/SKILL.md",
-      "sha256": "8f118fd318cc1977291ac40478ad997264fd229b9ccf6ccecd071237e8ef0a60"
+      "sha256": "379464e993b2599ccd8e7e9f067a5d6ccc63f48b2876c653afe27e41c2b5c8a9"
     },
     {
       "path": "skills/runtime-zcode-pr-reviewer-governance/SKILL.md",
-      "sha256": "e997829f01819a56d6ea7f1d514024af014e3ee127bed69899ae157044cff4f4"
+      "sha256": "4e0593a4480f460c7123f95657e50e401daf16e928db429751bdc8760a2b359b"
     },
     {
       "path": "skills/runtime-openchamber-execution-governance/SKILL.md",
-      "sha256": "e6d8a91919c377e391f870bdea493fb7aa6f2c2c6c885113127232d1a66a49d4"
+      "sha256": "08f21c92f0605bfd91c2a5cf4e74985ee580ec223412d8dcbbb0aea93d8b98cc"
     },
     {
       "path": "skills/runtime-openchamber-plan-writer-governance/SKILL.md",
-      "sha256": "42d60df14a698fcf5c554cc3cba4d7f0584e0ccebd1dbc53036a7afdb3f435d0"
+      "sha256": "b790b0b4a6a1fc542ac9385c80d5eac01ad723381a0123e3f1838758bb42b8ed"
     },
     {
       "path": "skills/runtime-openchamber-plan-reviewer-governance/SKILL.md",
-      "sha256": "74d7b1ffb12cb44c3f57e1d18a7eb64bd96ed7b03498ccfaf9a113db08ca3226"
+      "sha256": "9b4a20ac36ff0895aa65b24274fa69658453c7f0057e2a6db8bc7f90658edbed"
     },
     {
       "path": "skills/runtime-openchamber-pr-reviewer-governance/SKILL.md",
-      "sha256": "fa5cbdd7e4681f6ea141ee67a92b65efe63e4ace03ffb232058c027c86a22d9f"
+      "sha256": "2ef08fe94ad97a4c1a2384af1358959b7b80cea35982e2eedae0d246042c5521"
     },
     {
       "path": "kilocode/AGENTS.md",
-      "sha256": "352b79a308586bd84f9134e42058ad81cde69e02d944c0df56276b631c5ddaa0"
+      "sha256": "ecd76c22ed28de0eca7b2a03f9361b9817545e614a86cf731074b9b6311d67b3"
     },
     {
       "path": "kilocode/agents/plan-reviewer-sp.md",
-      "sha256": "9e88a6d56b471ba7d23dec34a3fefe9cadfbc80e15b032d9e2f397995f6adb6d"
+      "sha256": "3c5724c0c6d5bf8f2c143e1bdac127f8b0ec1a4f3b833d984e6eb60fe115f275"
     },
     {
       "path": "kilocode/agents/plan-writer-sp.md",
-      "sha256": "47b70a272208810a412298eac8b362dfe95dbf298b677364580fd971562a4ad6"
+      "sha256": "96adc6917bdb9ba91484bb34f3993af703fd1e88568d6dde2bac4d9029ac6d7a"
     },
     {
       "path": "kilocode/agents/pr-reviewer-sp.md",
-      "sha256": "4e53e48fe97bce73d38f4c7018311a5b9d2f6a52b5ea3f714ceeeb4021f9e1f3"
+      "sha256": "81344febbcca64cfeeb642772b9281514461dfd355387d063a58294e8ce393b6"
     },
     {
       "path": "kilocode/README.md",
@@ -182,7 +190,7 @@
     },
     {
       "path": "kilocode/permission-template.md",
-      "sha256": "636585a807b870bef5aa29f9971f11f2af707594d9ec9715c8a7f68b707dd73a"
+      "sha256": "7ac3af2ccc643c2c9babab98880d695cd02f23e8b0f5f52dd62e9fa46f99f2a9"
     },
     {
       "path": "kilocode/pic/原生人格.png",
@@ -194,19 +202,19 @@
     },
     {
       "path": "codebuddy/AGENTS.md",
-      "sha256": "675329bf159af87f0dc70866685480b223995063b0fea455360211423859137b"
+      "sha256": "2ccde584782866e4d60b6145db0346774605f9e2394c7dd6f70c53e7abfb2b87"
     },
     {
       "path": "codebuddy/agents/plan-reviewer-sp.md",
-      "sha256": "ee4b3fe9237e81cd0c5333f291062c53f986d69d8d40f04f4da2872fb6a0bf98"
+      "sha256": "83e846196ede02b9668c3098594475c0f3be47ab3f67e0cb456a8329bc1cd334"
     },
     {
       "path": "codebuddy/agents/plan-writer-sp.md",
-      "sha256": "1e674a358c7506a593faa14affd27ffe69a8302f14a6ef8897fa5ca47190c18a"
+      "sha256": "83043f22680f87711bb778131b4ac68039a2d3a3becd84fc97cf254bbbbc287b"
     },
     {
       "path": "codebuddy/agents/pr-reviewer-sp.md",
-      "sha256": "549e12d9e57d8848fe5763f32ae6fad89829f8d4cd31d802ab963aa4e2898051"
+      "sha256": "6613fbce78d84d2c0a0163ed09d29d5a2b214c62d70ee582e2a9e210e23fa8a5"
     },
     {
       "path": "codebuddy/README.md",
@@ -214,43 +222,47 @@
     },
     {
       "path": "zcode/AGENTS.md",
-      "sha256": "9c7da84abf735306aa73cd5c5d8800083f4def24e8df35f13fd0b9782e59a962"
+      "sha256": "30035631f2475bf8f1c932fe41ecc6f7539a91992e8656e8fdc5027f1469d1ff"
     },
     {
       "path": "zcode/agents/plan-reviewer-subagent-sp.md",
-      "sha256": "8ab1a9440cc483af1bebbe46589b8f9a376943dd3f504bedafbb73388664ab0f"
+      "sha256": "941f6220881e74a8ed916bf6c050a783f1d33f4ba01c3829b351ab8c133d4dc9"
     },
     {
       "path": "zcode/agents/plan-writer-subagent-sp.md",
-      "sha256": "e77e684c7066e99ac4c61da70cef124521421374c780881ef4b8193201d1b121"
+      "sha256": "b88c857ffadba756307c8339298e9a1fcbb18e9ab744ef90a72d06ecadda9c86"
     },
     {
       "path": "zcode/agents/pr-reviewer-subagent-sp.md",
-      "sha256": "d759d921c0504dfe7c559e3992def62f96b1aa8795f5a5d2f2de16da143449b2"
+      "sha256": "aa91c0a84553d25e562f57d40a9cf86ec74cd26e3a306d3232a9b9252dafa28a"
     },
     {
       "path": "zcode/README.md",
-      "sha256": "68f0434594ff9cebaca7e8bb1831310f58d3d243f190b149522824c385ec30bb"
+      "sha256": "d048882627ac4e4a7b99c89e8a36c990e551ff071e2ba415cb0442d1a81de1a7"
     },
     {
       "path": "openchamber/AGENTS.md",
-      "sha256": "3107c47f008f658c61c140f3abc0a8597e7111ed70b3dfb9b84d3424c8072283"
+      "sha256": "70ad611c28dd663e8822f0ee96f773cd65a6486875f4b212917e30906b922b7c"
+    },
+    {
+      "path": "openchamber/agents/build.md",
+      "sha256": "5da16ca550e962e2f032b72ccb77eb6bd03ab2a44907fd8c4486907ab21106b3"
     },
     {
       "path": "openchamber/agents/plan-reviewer-subagent-sp.md",
-      "sha256": "dd87dd878238a7f9a8957f1723946ea39977cdea4637ff3da3fd4c43b95aa7e0"
+      "sha256": "bd5cfd20cb03e4b15dc8d6247acb0c93791cb9296c210793e3fecd833b46ec5a"
     },
     {
       "path": "openchamber/agents/plan-writer-sp.md",
-      "sha256": "0ce1d946c97feb8402358679acc6b4b0e038b12be470e95923264491ed91709b"
+      "sha256": "694a5481134c1353968ad8ab2e03d5023634b3308622e670626006e706a7cd47"
     },
     {
       "path": "openchamber/agents/pr-reviewer-subagent-sp.md",
-      "sha256": "31ff02fa5cb248e69ee3bba8e5addcf5aafdf1dc0208d066950f832c0d824d86"
+      "sha256": "54acb6051d26cf946e361bdf7213c249f4be33641f588eff7c685d7ab3de8872"
     },
     {
       "path": "openchamber/README.md",
-      "sha256": "7c57563f703ec8a04e374d63f823031fec229fbc6d3a338ff42724a917d44769"
+      "sha256": "3501f34d9d53c8c7fe243f7ae71c8051978370acc4ae9eec5452f74eb38e1069"
     },
     {
       "path": ".github/assets/badges/icon-code.svg",
@@ -338,11 +350,11 @@
     },
     {
       "path": ".github/workflows/auto-fill-pr.yml",
-      "sha256": "2b09684b959ce7d8a9049402a61cc3b1a33b4f3a9ae289bc2e7156a370bd0035"
+      "sha256": "390235db0e7854011a5cf4c2a41249441c03d0e01834d759aa9d7854a9756754"
     },
     {
       "path": ".github/workflows/bot-review-labeler.yml",
-      "sha256": "88a3bccd21a4baa16238a8aeba64997db1fcea09038d2fa02274685b4703a0bb"
+      "sha256": "ff87a737d467abd16ea312b664a13b1c3827d1387495ea9853be637bfd781dc4"
     },
     {
       "path": ".github/workflows/pr-cleanup-reset.yml",
@@ -350,7 +362,7 @@
     },
     {
       "path": ".github/scripts/auto-fill-pr.mjs",
-      "sha256": "50ff32bdaf2132985f9f7775772c19d6e7c8272ad8646a77e6c13e431511eab1"
+      "sha256": "55b6340f1b42517aa2ebfcf7419e932c785d7554f70bd0c9dad33b19caa7d7af"
     },
     {
       "path": ".github/scripts/bot-review-labeler.mjs",
@@ -370,7 +382,7 @@
     },
     {
       "path": ".github/pull_request_template.md",
-      "sha256": "3b0e141b365007b4af5a4d89b077b1ef76b5b27f4adb88a3c1cee3c678600d97"
+      "sha256": "89ce18dc652a0152c283d14542e9f4399473103996bf4ce512988a64104bd02d"
     },
     {
       "path": ".github/rulesets/allow-bot-workflow-triggers.json",
@@ -382,12 +394,28 @@
     },
     {
       "path": "LICENSE",
-      "sha256": "c1dc52365a54645f36040304a65ff6222ab7dc9a42f959b35032521288596547"
+      "sha256": "f44bcf448744ee09347ce9c3796e9656aef5d72253a56f6ede46c52776c07809"
     },
     {
       "path": "BRANCH-MODEL.md",
-      "sha256": "f97e548d8a6b3e66d073ca8b79aad61453ed34cd468bc3a058eb73981c92f064"
+      "sha256": "4ab3642374e06175b458c9a48756f18ca4083d24d6085176d49702a6f37af4b3"
+    },
+    {
+      "path": "README.md",
+      "sha256": "2390b38a0ee80b67eeead95bf948111b0f925d8b1532a825f07bbb86bfa7f1b7"
+    },
+    {
+      "path": "AGENTS.md",
+      "sha256": "b906baa1a322ce1755eb41a1f55a05b2c04cff33fbbfcaa471ab443161584439"
+    },
+    {
+      "path": "mcp/README.md",
+      "sha256": "26c5248a09610e32f5b3d1993fab1129160afba9bab96629d5d289f196c04126"
+    },
+    {
+      "path": ".coderabbit.yaml",
+      "sha256": "96ed5cbdf2a8638485f950675dec9dade5692bb56c68d61f8bd4206ee59fcb3b"
     }
   ],
-  "timestamp": "2026-12-19T02:42:19.945Z"
+  "timestamp": "2027-01-02T09:59:39.743Z"
 }

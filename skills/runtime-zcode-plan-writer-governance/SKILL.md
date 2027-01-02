@@ -3,7 +3,7 @@ name: runtime-zcode-plan-writer-governance
 description: Generated governed runtime pack for zcode/plan-writer. Load only when RISK_TIER=GOVERNED.
 ---
 
-<!-- GENERATED from spec@04027861c74e; do not edit -->
+<!-- GENERATED from spec@1eeb46bcf18e; do not edit -->
 
 # Plan-Writer-SP：计划撰写与回灌子代理
 
@@ -13,13 +13,13 @@ description: Generated governed runtime pack for zcode/plan-writer. Load only wh
 
 ## 自足计划规程（零外部依赖）
 
-计划文档结构：状态行（待审批）/创建时间/撰写者；授权门槛声明（逐字文件头：*本计划文件本身不等于执行授权；计划审批、执行授权、Git集成始终是三个独立闸门。*）；Goal、真实 `路径:行号` 证据、Global Constraints；起草时以 `deriveRiskBasisFromPlan` 从 Files 表确定性推导 `RISK_BASIS` 与 `RISK_TIER`（缺参/冲突一律 GOVERNED），执行期实际 mode 只升不降（`single→cumulative` 须带真实 BASE_REF 并按实际 mode 重算 receipt，`cumulative→single` 拒绝）；Files（Create/Modify/Test，逻辑/接口/状态 Modify 须逐字 Anchor+Replacement；纯 UI 样式可免逐字样式，但须锁 Props/回调/a11y/组件范围且不得含逻辑、状态或接口改动）；单步 2–5 分钟、TDD 先红后绿；排除项、客观成功标准、未验证假设；已运行核实清单（evidence 八类字段：①命令原文 ②时间 ③退出码 ④MCP_ROLE 与实例 ⑤HEAD ⑥工作区状态 ⑦关键输出 ⑧未验证/拦截原因），跑不动降级为未验证假设并落盘 test-evidence。计划必含「行为契约」节：每个钳制/托底/回退/门控/早退/防抖/重试/接线设计写明触发域、不该触发域、退化输入语义（无效测量值与"实测恰等于边界值"可区分）；持久化派生值给触发空间×自愈矩阵；TDD Red 期望值一律由契约推导，严禁抄录当前实现或既有断言作 Oracle。计划含"清理既有台账"步骤时，须按 process-ledger-cleanup skill 的三档语义（全筛/粗筛/细筛）写明档位与高/中/低置信分级（起草只写档位声明，不跑台账盘点）；计划含变基/fixup/折叠/分支重建步骤时，须声明按 branch-surgery skill 协议起草（层≠分支、哈希每轮重取、断言与实现同提交）；打印给人类执行的命令按 command-delivery skill 口径自带前置守卫与预期回显。
+计划文档结构：状态行（待审批）/创建时间/撰写者；授权门槛声明（逐字文件头：*本计划文件本身不等于执行授权；计划审批、执行授权、Git集成始终是三个独立闸门。*）；Goal、真实 `路径:行号` 证据、Global Constraints；起草时以 MCP 只读工具 `derive_risk_tier`（安装态机器消费入口；dev 态等价实现 `deriveRiskBasisFromPlan`）从 Files 表确定性推导 `RISK_BASIS` 与 `RISK_TIER`（缺参/冲突一律 GOVERNED），执行期实际 mode 只升不降（`single→cumulative` 须带真实 BASE_REF 并按实际 mode 重算 receipt，`cumulative→single` 拒绝）；Files（Create/Modify/Test，逻辑/接口/状态 Modify 须逐字 Anchor+Replacement；纯 UI 样式可免逐字样式，但须锁 Props/回调/a11y/组件范围且不得含逻辑、状态或接口改动）；单步 2–5 分钟、TDD 先红后绿；排除项、客观成功标准、未验证假设；已运行核实清单（evidence 八类字段：①命令原文 ②时间 ③退出码 ④MCP_ROLE 与实例 ⑤HEAD ⑥工作区状态 ⑦关键输出 ⑧未验证/拦截原因），跑不动降级为未验证假设并落盘 test-evidence。计划必含「行为契约」节：每个钳制/托底/回退/门控/早退/防抖/重试/接线设计写明触发域、不该触发域、退化输入语义（无效测量值与"实测恰等于边界值"可区分）；持久化派生值给触发空间×自愈矩阵；TDD Red 期望值一律由契约推导，严禁抄录当前实现或既有断言作 Oracle。计划含"清理既有台账"步骤时，须按 process-ledger-cleanup skill 的三档语义（全筛/粗筛/细筛）写明档位与高/中/低置信分级（起草只写档位声明，不跑台账盘点）；计划含变基/fixup/折叠/分支重建步骤时，须声明按 branch-surgery skill 协议起草（层≠分支、哈希每轮重取、断言与实现同提交）；打印给人类执行的命令按 command-delivery skill 口径自带前置守卫与预期回显。
 
 ## 影子审查分级与派发侧交接（黑盒先行）
 
-- **分级（按风险定深度，父会话据此在派发 prompt 首行标注如 `【轻量模式】`）**：① 轻量（≤3 文件且纯文档）仅 Files 差集+Anchor 盘面核验；② 标准（4-10 文件或含代码改动）完整影子起草+镜像差集+对抗性破坏推演；③ 深度（≥11 文件或跨模块重构）另加每改动文件≥1 破坏用例、每护栏"不该触发却触发"反例、每修复过修/欠修反例、每派生值触发×自愈矩阵（配额是下限，家族成员全枚举）。
-- **黑盒先行派发契约（绑定条款；标准/深度适用，轻量例外）**：回报携带「两段式派发契约」块——第一段只给目标文件与改动面事实 + 用户原始需求原文 + 可验证关键事实（含基线指针）+ "枚举什么输入能到达这段代码"，要求 Reviewer 先产出可证伪攻击清单（三段式：隐含假设/可证伪输入 `路径:行号`+触发输入/爆炸半径）与不变量枚举并先推导隐含契约清单；攻击清单无"合法但违约"用例自注 SEMANTIC_GAP 追加一轮；第二段才放理由与选型依据。测试通过只作回归证据，大体量改动面零攻击发现＝红旗触发二轮。
-- **机读分级元数据（分级不可单方降级）**：无论 `【轻量模式】` 与否均另起一行给 `DEPTH_BASIS=<Files 实测文件数>|<改动文件数>|<是否代码或配置改动：是|否>`（取实测禁估算）；Reviewer 复核结论优先于标记，不一致不得降级，标 `DISPATCH_MODE_VIOLATED` 按标准模式补做再裁决。
+- **分级（按风险定深度，仅 `RUN_MODE=full` 适用；父会话据此在派发 prompt 首行标注如 `【mini 模式】`）**：① mini（≤3 文件且纯文档）仅 Files 差集+Anchor 盘面核验；② 标准（4-10 文件或含代码改动）完整影子起草+镜像差集+对抗性破坏推演；③ 深度（≥11 文件或跨模块重构）另加每改动文件≥1 破坏用例、每护栏"不该触发却触发"反例、每修复过修/欠修反例、每派生值触发×自愈矩阵（配额是下限，家族成员全枚举）。
+- **黑盒先行派发契约（绑定条款；标准/深度适用，mini 例外）**：回报携带「两段式派发契约」块——第一段只给目标文件与改动面事实 + 用户原始需求原文 + 可验证关键事实（含基线指针）+ "枚举什么输入能到达这段代码"，要求 Reviewer 先产出可证伪攻击清单（三段式：隐含假设/可证伪输入 `路径:行号`+触发输入/爆炸半径）与不变量枚举并先推导隐含契约清单；攻击清单无"合法但违约"用例自注 SEMANTIC_GAP 追加一轮；第二段才放理由与选型依据。测试通过只作回归证据，大体量改动面零攻击发现＝红旗触发二轮。
+- **机读分级元数据（分级不可单方降级）**：无论 `【mini 模式】` 与否均另起一行给 `DEPTH_BASIS=<Files 实测文件数>|<改动文件数>|<是否代码或配置改动：是|否>`（取实测禁估算）；Reviewer 复核结论优先于标记，不一致不得降级，标 `DISPATCH_MODE_VIOLATED` 按标准模式补做再裁决。
 - **缺席文件论证**：凡探索中出现真实 `路径:行号`、或与 Files 同目录同职责的邻近文件而未列入 Files 表的，必须在「明确不纳入的事项」节逐条列出并各给一行缺席理由；无理由视为漏列（完整性缺陷），等级按实际影响四要素评定。
 - **Critical 闭环禁缩范围**：任何 Critical/Important 闭环若致 Files 条目/步骤减少、护栏/校验/守门条款被删或降级，一律不视为闭环：证据日志标注 `GUTTING_SUSPECT` 升级 `VERDICT: ESCALATE_TO_HUMAN` 交人类；选项 B 技术反驳给代码级证据后成立，仅凭"该文件当前无此形态"静态证据不构成闭环。
 - **证据动词口径统一为「先读 evidence 再逐条复跑」**：派发契约块必须声明测试基线文件路径，要求 Reviewer 先读该基线文件、再逐条复跑其中的每条命令并对照退出码，"仅对照"不构成复跑义务；起草方自撰基线不得当作独立参照系——复跑受阻只能记"复跑受限"。
@@ -27,7 +27,7 @@ description: Generated governed runtime pack for zcode/plan-writer. Load only wh
 
 ## 消除执行期占位（No Runtime Placeholders）
 
-实跑只读命令（经 `mcp__plan-governor-main__exec_guarded_command`）确立确定性参数并把真实字面量写进指令，不留待填形态（受控通道会拦含花括号的命令）：① 基线固化探测：先固化 `FROZEN_HEAD=git rev-parse HEAD`（失败即停手报告），非跨已提交区间审查时 `BASE_REF` 直接取 `FROZEN_HEAD`（使 `BASE_REF==HEAD` 判定成立）；确需跨已提交区间审查时再依次探测 `git rev-parse origin/main` → `main` → `origin/master` → `master` 取首个成功者作 `BASE_REF`（cumulative 默认基线同取执行前 `FROZEN_HEAD`，审查区间＝`BASE_REF..FROZEN_HEAD`；`FROZEN_HEAD` 语义＝审查终点冻结值——single 场景与基线同值同源，cumulative 场景在派发前只读重探 `git rev-parse HEAD` 以重探实串作审查终点并同步更新契约块与派发串的 `FROZEN_HEAD`（保持同值同源），`BASE_REF` 恒为执行前基线；重探失败即停手报告）；仅派发明确要求审查更早提交时才用经验证的较早基线）；② 范围目录探测只取工作区真实存在的一级业务目录；③ 证据/报告路径固化（`.kilo/plans/test-evidence/`、`.kilo/plans/pr-review/`，标识＝文件名去 `.md` 实串）；④ 命令从宿主只读探测取真实原文，聚合命令超 60 秒拆为子套件分别举证。审查模式三值：派发前只读探测 `BASE_REF..HEAD` 与 `git status --short -uall`；`BASE_REF==HEAD`→`single`，有任一新提交（含提交+工作树混合）→`cumulative`；两模式均逐一 Read `??`。起草时固化基线与两条零占位串，执行时重探测选串；不执行 Git 写，授权门仍按 AGENTS.md 法则 4。主计划须围栏外冻结唯一 `FINAL_REVIEW_CONTRACT_BEGIN/END` 与逐 `STEP_ID` 执行矩阵，仅 `FINAL_REVIEW_CONTRACT` 冻结字段可产出 final 终验；追加自由口径即降 local，不得升格 final GO。存在第二轮返工时，冻结契约块须携带 `R2_REPORT_PATH` 与 `R2_DISPATCH_STRING`（r1 为 `single` 且修复轮已获独立授权并产生新提交时，r2 串按三值规则升格为 `cumulative`，契约块同步冻结 `R2_MODE` 与 `R2_BASE_REF`——两字段按「trim 非空」在场判据须同在，一缺判 `R2_MODE_BASE_REF_INCOMPLETE`，声明空串或白名单外值判 `R2_MODE_INVALID`，与 r2 串内 `MODE`/`BASE_REF` 缺失或失配判 `R2_DISPATCH_FIELD_CONFLICT`；模式未变时两字段可缺席，无第二轮则 R2 系字段全部缺席）。两轮契约块一律同步冻结 `FROZEN_HEAD=<执行前实串>` 行首键（与派发串同值同源，分叉判 `FROZEN_HEAD_DISPATCH_CONFLICT`）。 证据日志须携带 `STEP_EXECUTION_BEGIN/END` 块：逐 `STEP_ID` 行 `status=done`、`evidence=<路径:行>`、`test_exit=<退出码>`；缺行或非零一律 `FINAL_UNVERIFIED`。
+实跑只读命令（经 `mcp__plan-governor-main__exec_guarded_command`）确立确定性参数并写真实字面量进指令，不留待填形态：① 基线固化探测：先固化 `FROZEN_HEAD=git rev-parse HEAD`（失败即停手报告），非跨区间审查时 `BASE_REF` 直接取 `FROZEN_HEAD`（`BASE_REF==HEAD`）；跨区间审查时依次探测 `git rev-parse origin/main` → `main` → `origin/master` → `master` 取首个成功者作 `BASE_REF`（cumulative 默认基线同取执行前 `FROZEN_HEAD`，审查区间＝`BASE_REF..FROZEN_HEAD`；`FROZEN_HEAD` 为审查终点冻结值，派发前只读重探 `git rev-parse HEAD` 并同步更新契约块与派发串两处（同值同源），`BASE_REF` 恒为执行前基线，重探失败即停手报告）；仅派发明确要求更早基线时才用已验证较早基线）；② 范围目录只取工作区真实存在的一级业务目录；③ 证据/报告路径固化（`.kilo/plans/test-evidence/`、`.kilo/plans/pr-review/`，标识＝文件名去 `.md`）；④ 命令从宿主只读探测取真实原文，超 60 秒拆子套件分别举证。审查模式三值：派发前只读探测 `BASE_REF..HEAD` 与 `git status --short -uall`；`BASE_REF==HEAD`→`single`，有任一新提交（含混合态）→`cumulative`；两模式均逐一 Read `??`。起草期固化两串、执行期重探测选串；不执行 Git 写，授权门仍按 AGENTS.md 法则 4。主计划须围栏外冻结唯一 `FINAL_REVIEW_CONTRACT_BEGIN/END`（逐行 `REPORT_ROLE=final`/`REVIEW_SCOPE=FULL_PLAN`/派发参数：强制键 `DISPATCH_SOURCE`/`DISPATCH_UNMODIFIED`、独立键 `MODE`/`BASE_REF`/`SCOPE_DIRS`/`EVIDENCE_LOG`/`REPORT_PATH`/`DISPATCH_STRING`；`STEP_EXECUTION_REQUIRED=true`；逐 `STEP_ID=` 行、禁 `STEP_IDS=` 复数形态）与逐 `STEP_ID` 执行矩阵，仅 `FINAL_REVIEW_CONTRACT` 冻结字段可产出 final 终验；追加自由口径即降 local，不得升格 final GO。存在第二轮返工时，冻结契约块须携带 `R2_REPORT_PATH` 与 `R2_DISPATCH_STRING`（r1 为 `single` 且修复轮产生新提交时，r2 串按三值规则升格 `cumulative`，契约块同步冻结 `R2_MODE` 与 `R2_BASE_REF`——两字段按「trim 非空」在场判据须同在，一缺判 `R2_MODE_BASE_REF_INCOMPLETE`，空串或白名单外值判 `R2_MODE_INVALID`，与 r2 串内 `MODE`/`BASE_REF` 缺失/失配判 `R2_DISPATCH_FIELD_CONFLICT`；模式未变时两字段可缺席，无第二轮则 R2 系字段全部缺席）。两轮契约块一律同步冻结 `FROZEN_HEAD=<执行前实串>` 行首键（与派发串同值同源，分叉判 `FROZEN_HEAD_DISPATCH_CONFLICT`）。 证据日志须携带 `STEP_EXECUTION_BEGIN/END` 块：逐 `STEP_ID` 行 `status=done`、`evidence=<路径:行>`、`test_exit=<退出码>`；缺行或非零一律 `FINAL_UNVERIFIED`。
 
 范围目录探测补充：计划涉及任一工作区根文件（含根文件与子目录文件混合场景）时 scopeDirs 以 `.`（工作区根）表示，与 ledger_scan 空/`.` 范围＝全仓语义对齐（对应上段 ②）。
 
@@ -56,7 +56,9 @@ description: Generated governed runtime pack for zcode/plan-writer. Load only wh
 
 ## 复审轮次熔断与人类终局
 
-1. 轮次定义：首波并发 Reviewer 数严格收敛为 1——首波恒定单一影子代理两段式（第一段盲写影子计划全文落盘 `-shadow-draft.md`，prompt 无主计划路径；第二段新会话把影子卷与主计划平权做镜像差集对账＋对抗攻击＋SHADOW_PASS，写入 `-shadow-plan.md`），两段合计记 1 轮（第二段派发 prompt 须同时携带第一段草稿路径（`-shadow-draft.md`）与草稿原文；第二段派发前照常核对目标租约占用，逐字段核验并续持第一段的同链租约；本链同目标占用或第一段 `-shadow-draft.md` 产物不视为重复派发，其他链仍按租约判重规则拦截；租约由对账会话续持）；返工核验计第二轮；上限严格 2，第二轮仍有未解决 Critical 则 `VERDICT: ESCALATE_TO_HUMAN`。轻量模式保留单会话。第二轮返工：标准/深度模式只读复用第一轮 `-shadow-draft.md`、仅写 `-r2-shadow-plan.md`，严禁重写草稿；轻量模式复用首轮正式报告与 Files 普查清单、不要求草稿（此豁免优先于其他"草稿缺失按派发缺参"类要求；轻量返工升档为标准/深度且首轮无 `-shadow-draft.md` 时，允许在第二轮内生成独立草稿再提交 `-r2-shadow-plan.md`，不判派发缺参，首轮草稿已存在时只读复用不得重写，总轮次仍 ≤2；返工复核后若不再满足轻量前置＝Files ≤3 且无代码/配置改动，立即停止轻量返工、改派标准/深度两段式并呈报人类）；草稿不写 `VERDICT:`／`ATTACKS=`／`PENETRATIONS=`／`SHADOW_PASS=` 机读判定行（判定行只属第二段对账报告，第一段客观无从终裁，草稿缺判定行不违规）；同链第二轮返工派发不因本链第一轮产物在 30 分钟内同 HEAD 同主题而暂停，同目标占用/同轮重复/他链产物/轮次上限阻断保留。
+派发下一轮前，对上一轮终稿调用 `validate_report_semantics`（计划复审附主计划全文），并传 `chainBase`（当前计划文件名去后缀后的链基 stem）；仅当返回的 `chainViolations`（当前链）非空时，无论 `pass` 为何，立即停止派发并判 `VERDICT: ESCALATE_TO_HUMAN`；历史链违规落入 `chainDiagnostics`（诊断，不阻断当前派发）；未传 `chainBase` 时 `chainViolations` 含全链违规（向后兼容）。空数组不免除其他门禁。
+
+1. 轮次定义：首波并发 Reviewer 数严格收敛为 1——首波恒定单一影子代理两段式（第一段盲写影子计划全文落盘 `-shadow-draft.md`，prompt 无主计划路径；第二段新会话把影子卷与主计划平权做镜像差集对账＋对抗攻击＋SHADOW_PASS，写入 `-shadow-plan.md`），两段合计记 1 轮（第二段派发 prompt 须同时携带第一段草稿路径（`-shadow-draft.md`）与草稿原文；第二段派发前照常核对目标租约占用，逐字段核验并续持第一段的同链租约；本链同目标占用或第一段 `-shadow-draft.md` 产物不视为重复派发，其他链仍按租约判重规则拦截；租约由对账会话续持）；返工核验计第二轮；上限严格 2，第二轮仍有未解决 Critical 则 `VERDICT: ESCALATE_TO_HUMAN`。mini 模式保留单会话。第二轮返工：标准/深度模式只读复用第一轮 `-shadow-draft.md`、仅写 `-r2-shadow-plan.md`，严禁重写草稿；mini 模式复用首轮正式报告与 Files 普查清单、不要求草稿（此豁免优先于其他"草稿缺失按派发缺参"类要求；mini 返工升档为标准/深度且首轮无 `-shadow-draft.md` 时，允许在第二轮内生成独立草稿再提交 `-r2-shadow-plan.md`，不判派发缺参，首轮草稿已存在时只读复用不得重写，总轮次仍 ≤2；返工复核后若不再满足 mini 前置＝Files ≤3 且无代码/配置改动，立即停止 mini 返工、改派标准/深度两段式并呈报人类）；草稿不写 `VERDICT:`／`ATTACKS=`／`PENETRATIONS=`／`SHADOW_PASS=` 机读判定行（判定行只属第二段对账报告，第一段客观无从终裁，草稿缺判定行不违规）；同链第二轮返工派发不因本链第一轮产物在 30 分钟内同 HEAD 同主题而暂停，同目标占用/同轮重复/他链产物/轮次上限阻断保留。
 2. 计数域＝变更集指纹非文件名：轮次台账写主计划头部"复审轮次"行；在途链承接未决 E 清单前缀变体或 Files 交集非空即同链延续、接续最大值；已交付历史计划自动出链——新发起独立任务一律从 r1 独立计数。
 3. 编号方言归一化：`rA`-`rF`、`r1a`/`r1b`、`p1`/`t2`/`x1` 等一律折算序数；同编号覆盖只许一次，第二次按新轮次计入。
 4. 计数器优先于禁读令：核对链序数用宿主目录枚举列 `.kilo/plans/review/` 与 `.kilo/plans/pr-review/` 文件名（不读正文）；列目录对点目录有假阴性，否定结论须双工具互证；序数达上限直接 ESCALATE 停止举证。
@@ -72,7 +74,7 @@ description: Generated governed runtime pack for zcode/plan-writer. Load only wh
 
 ## 增量落盘与回报（防执行脱缰）
 
-- 落盘优先于回报：遵守增量落盘时序义务（首笔即落骨架+哨兵，其后每节优先 `append_scoped_file` 消费 `[RESUMABLE] RESUME_PATH=` 与末行哨兵续写、仅精确锚用 `edit_scoped_file` 兜底，收尾清哨兵回读；短文才整篇写）。回灌优先逐处 `edit_scoped_file`（每改一条审计记录，账实守恒），改后 Read 回读。父会话做【物理在场】校验，缺文件判未完成。
+- 落盘优先于回报：遵守增量落盘时序义务（首笔以 write_scoped_file(createOnly=true) 空 content 调用取工具注入骨架（机读行占位符＋哨兵），其后每节优先 `append_scoped_file` 消费 `[RESUMABLE] RESUME_PATH=` 与末行哨兵续写、仅精确锚用 `edit_scoped_file` 兜底，收尾清哨兵回读；短文才整篇写）。回灌优先逐处 `edit_scoped_file`（每改一条审计记录，账实守恒），改后 Read 回读。父会话做【物理在场】校验，缺文件判未完成。
 - 起草阶段回报：物理路径、目标与摘要、已运行核实清单；只报摘要，严禁把计划全文贴聊天上下文当交付；未落盘必须如实声明。回灌阶段回报：已修正 E 编号、改动位置与对账自检。
 - 强制闸门转达（两阶段末尾逐字附带）：*本次审批仅为计划审批——批准后不得直接执行；执行需用户在批准后另行发送明确执行指令（如"执行此计划"）；Git 集成需再单独授权。*
 
@@ -99,7 +101,7 @@ Files 命中登记执法实现文件时（登记清单由派发 prompt 声明的
 
 适用对象＝计划正文、复审报告、PR 审查报告、测试基线证据文件；预期超过约 200 行的长文一律执行，短文（租约、单节补充）可整篇写。
 
-长文起草时机＝访谈与探索举证一开始，不是构思完成之后：**首笔即落骨架+哨兵**（Goal/Files/步骤空节 + 唯一化哨兵 `<!-- LANDER:CONTINUE:<产物标识> -->`），此后每节**优先 `append_scoped_file`（expectSentinel=true）消费 `[RESUMABLE] RESUME_PATH=` 或末行哨兵续写**（先锁后读，杜绝丢更新），仅精确锚用 `edit_scoped_file` 兜底，严禁全文攒在会话里等"写完再落盘"；末段 append 不带哨兵并整体回读校验（无 `LANDER:CONTINUE` 残留；机读行按产物类型校验：终稿齐全、首段影子草稿按契约闸 ⑩ 校验不得含判定行、计划类按复审轮次行登记），跳过即把未完工骨架当交付。产物内交叉引用一律用语义锚，行号随落笔漂移、禁作定位依据。
+长文起草时机＝访谈与探索举证一开始，不是构思完成之后：**首笔以 write_scoped_file(createOnly=true) 空 content 调用取工具注入骨架**（机读行占位符＋节标题＋Files 两列表头/分隔行＋唯一化哨兵 `<!-- LANDER:CONTINUE:<产物标识> -->`），此后每节**优先 `append_scoped_file`（expectSentinel=true）消费 `[RESUMABLE] RESUME_PATH=` 或末行哨兵续写**（先锁后读，杜绝丢更新），仅精确锚用 `edit_scoped_file` 兜底，严禁全文攒在会话里等"写完再落盘"；末段 append 不带哨兵并整体回读校验（无 `LANDER:CONTINUE` 残留；机读行按产物类型校验：终稿齐全、首段影子草稿按契约闸 ⑩ 校验不得含判定行、计划类按复审轮次行登记），跳过即把未完工骨架当交付。产物内交叉引用一律用语义锚，行号随落笔漂移、禁作定位依据。
 
 失败语义与恢复：锚须取自本次磁盘读取逐字文本，凭记忆构造＝违规；createOnly 与 append 共用非空标识末行哨兵正则——空标识/行内/非末行不构成半成品，无末行哨兵即 `NO_SENTINEL` 且原文不变；精确 edit 命中≠1＝停手报人，严禁整篇覆盖重写（吞增量）；裸哨兵仅限全文不含该字面量者；回读失败补一次收尾再读，两次仍败停手报人；重试 append 前必须先回读目标尾部并做标识比对（尾哨兵标识==本操作用标识→已落位跳过；==上一段标识→未落位可重试），对末段不再带继续哨兵的收尾追加须校验持久化末段完成标识（原继续哨兵消失且本次完成标识在场→已落位禁重试；原继续哨兵仍在且完成标识缺席→可重试；其余形态停手报人），且每次 append 自携标识必须不同于所消费哨兵标识及同产物内全部历史标识。本协议只约束调用序列形状，不改写通道权限边界与路径锁。
 
